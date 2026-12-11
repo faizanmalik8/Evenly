@@ -1,0 +1,25 @@
+node_modules/
+dist/
+dev-dist/
+coverage/
+*.local
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+# Supabase
+supabase/.branches
+supabase/.temp
+supabase/.env
+# Playwright
+test-results/
+playwright-report/
+# Capacitor (later)
+app/android/app/build/
+# Local Claude / editor settings
+.claude/

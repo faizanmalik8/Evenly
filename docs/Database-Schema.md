@@ -1,0 +1,434 @@
+﻿Expense Split App: Database Schema
+Working draft · December 2026
+Postgres on Supabase. All amounts are whole PKR rupees stored as integers. All tables live in the public schema, and every table has Row Level Security turned on (see section 7).
+1. Overview
+Area
+	Tables
+	Identity
+	profiles, device_tokens, payment_methods
+	Friends
+	friendships
+	Groups
+	groups, group_members, join_attempts
+	Expenses
+	categories, expenses, expense_payers, expense_items, expense_item_shares, expense_shares, expense_debts
+	Payments
+	payments, payment_allocations, ledger_adjustments
+	Edits and audit
+	expense_change_requests, expense_change_approvals, expense_history
+	Notifications
+	notifications
+	Derived views
+	pair_balances, group_member_balances, monthly_spending
+	Main relationships:
+* A user has one profile, many payment methods and many devices.
+* Two users are linked by one friendship row.
+* A group has many members, and many expenses.
+* An expense has one or more payers (funders), and one share row per participant. By-item expenses also have items, and each item is shared by one or more people.
+* Debts are derived from payers and shares. Confirmed payments reduce them.
+2. Enum types
+create extension if not exists pgcrypto;
+
+
+create type payment_method_type as enum ('bank','raast','jazzcash','easypaisa','other');
+create type friendship_status   as enum ('pending','accepted','blocked');
+create type group_status        as enum ('active','archived');
+create type member_role         as enum ('creator','member');
+create type member_status       as enum ('active','left');
+create type split_mode          as enum ('equal','by_item','custom');
+create type expense_status      as enum ('open','locked','deleted');
+create type payment_status      as enum ('pending','confirmed','rejected');
+create type request_status      as enum ('pending','approved','rejected');
+3. Identity and friends
+create table profiles (
+  id             uuid primary key references auth.users(id) on delete cascade,
+  full_name      text not null,
+  phone          text unique,              -- E.164, e.g. +923001234567
+  phone_verified boolean not null default false,
+  avatar_url     text,
+  created_at     timestamptz not null default now()
+);
+
+
+create table device_tokens (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references profiles(id) on delete cascade,
+  token        text not null unique,       -- FCM token
+  platform     text not null check (platform in ('android','ios','web')),
+  last_seen_at timestamptz not null default now()
+);
+
+
+create table payment_methods (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null references profiles(id) on delete cascade,
+  type           payment_method_type not null,
+  title          text not null,            -- e.g. My Meezan account
+  account_holder text,
+  bank_name      text,
+  account_number text not null,            -- IBAN, Raast ID, or wallet number
+  is_default     boolean not null default false,
+  created_at     timestamptz not null default now()
+);
+create unique index one_default_method on payment_methods(user_id) where is_default;
+
+
+create table friendships (
+  id           uuid primary key default gen_random_uuid(),
+  requester_id uuid not null references profiles(id) on delete cascade,
+  addressee_id uuid not null references profiles(id) on delete cascade,
+  status       friendship_status not null default 'pending',
+  created_at   timestamptz not null default now(),
+  responded_at timestamptz,
+  check (requester_id <> addressee_id)
+);
+-- one row per pair, whichever way round the request was sent
+create unique index friendship_pair on friendships
+  (least(requester_id, addressee_id), greatest(requester_id, addressee_id));
+4. Groups
+create table groups (
+  id           uuid primary key default gen_random_uuid(),
+  name         text not null,
+  created_by   uuid not null references profiles(id),
+  join_code    text not null unique,       -- random, 10 characters, no look-alike letters
+  join_enabled boolean not null default true,
+  status       group_status not null default 'active',
+  created_at   timestamptz not null default now(),
+  archived_at  timestamptz
+);
+
+
+create table group_members (
+  group_id  uuid not null references groups(id) on delete cascade,
+  user_id   uuid not null references profiles(id),
+  role      member_role not null default 'member',
+  status    member_status not null default 'active',
+  joined_at timestamptz not null default now(),
+  left_at   timestamptz,
+  primary key (group_id, user_id)
+);
+
+
+-- used to rate limit guessing of join codes
+create table join_attempts (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references profiles(id) on delete cascade,
+  code_tried text not null,
+  success    boolean not null,
+  created_at timestamptz not null default now()
+);
+The group QR code is generated in the app from join_code, so no image is stored.
+5. Expenses
+create table categories (
+  id       uuid primary key default gen_random_uuid(),
+  owner_id uuid references profiles(id) on delete cascade,  -- null = built-in category
+  name     text not null,
+  icon     text
+);
+
+
+create table expenses (
+  id             uuid primary key default gen_random_uuid(),
+  group_id       uuid not null references groups(id) on delete cascade,
+  title          text not null,
+  category_id    uuid references categories(id),
+  expense_date   date not null default current_date,
+  split          split_mode not null,
+  subtotal       integer not null check (subtotal > 0),
+  tax_amount     integer not null default 0 check (tax_amount >= 0),
+  service_charge integer not null default 0 check (service_charge >= 0),
+  tip_amount     integer not null default 0 check (tip_amount >= 0),
+  total_amount   integer generated always as
+                   (subtotal + tax_amount + service_charge + tip_amount) stored,
+  status         expense_status not null default 'open',
+  created_by     uuid not null references profiles(id),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+
+
+-- who paid, and how much (one or more funders)
+create table expense_payers (
+  expense_id  uuid not null references expenses(id) on delete cascade,
+  user_id     uuid not null references profiles(id),
+  amount_paid integer not null check (amount_paid > 0),
+  primary key (expense_id, user_id)
+);
+
+
+-- by_item mode only
+create table expense_items (
+  id         uuid primary key default gen_random_uuid(),
+  expense_id uuid not null references expenses(id) on delete cascade,
+  name       text not null,
+  price      integer not null check (price > 0)
+);
+
+
+create table expense_item_shares (
+  item_id uuid not null references expense_items(id) on delete cascade,
+  user_id uuid not null references profiles(id),
+  primary key (item_id, user_id)
+);
+
+
+-- each participant's final share of the expense
+create table expense_shares (
+  expense_id    uuid not null references expenses(id) on delete cascade,
+  user_id       uuid not null references profiles(id),
+  item_amount   integer not null default 0,   -- their part of the subtotal
+  extras_amount integer not null default 0,   -- equal part of tax, service charge, tip
+  share_amount  integer generated always as (item_amount + extras_amount) stored,
+  primary key (expense_id, user_id)
+);
+
+
+-- derived: who owes which funder for this expense (rebuilt automatically)
+create table expense_debts (
+  expense_id  uuid not null references expenses(id) on delete cascade,
+  debtor_id   uuid not null references profiles(id),
+  creditor_id uuid not null references profiles(id),
+  amount      integer not null check (amount > 0),
+  primary key (expense_id, debtor_id, creditor_id),
+  check (debtor_id <> creditor_id)
+);
+How the three split modes fill expense_shares:
+Mode
+	item_amount
+	extras_amount
+	equal
+	subtotal divided equally, leftover rupees go to the funder
+	tax, service and tip divided equally
+	by_item
+	sum of the person’s portions of each item
+	tax, service and tip divided equally
+	custom
+	the amount typed for that person
+	tax, service and tip divided equally
+	How expense_debts is built for one expense: for each participant, net = amount paid minus share. People with a negative net owe money. People with a positive net are owed. Each debtor owes each creditor in proportion to what the creditor is owed, and any leftover rupee goes to the largest creditor, so the debts add up exactly.
+6. Payments, edits and notifications
+create table payments (
+  id            uuid primary key default gen_random_uuid(),
+  group_id      uuid not null references groups(id) on delete cascade,
+  payer_id      uuid not null references profiles(id),   -- the person who owes and paid
+  receiver_id   uuid not null references profiles(id),   -- the funder
+  amount        integer not null check (amount > 0),
+  method_id     uuid references payment_methods(id) on delete set null,
+  note          text,
+  status        payment_status not null default 'pending',
+  reject_reason text,
+  created_at    timestamptz not null default now(),
+  responded_at  timestamptz,
+  check (payer_id <> receiver_id)
+);
+
+
+-- which expenses a payment covers (oldest first by default)
+create table payment_allocations (
+  payment_id uuid not null references payments(id) on delete cascade,
+  expense_id uuid not null references expenses(id) on delete cascade,
+  amount     integer not null check (amount > 0),
+  primary key (payment_id, expense_id)
+);
+
+
+-- used when a Simplify result is applied (see open points)
+create table ledger_adjustments (
+  id                uuid primary key default gen_random_uuid(),
+  group_id          uuid not null references groups(id) on delete cascade,
+  debtor_id         uuid not null references profiles(id),
+  creditor_id       uuid not null references profiles(id),
+  amount            integer not null,   -- signed: positive adds to the debt, negative reduces it
+  reason            text not null,
+  source_payment_id uuid references payments(id),
+  created_at        timestamptz not null default now()
+);
+
+
+-- changes to the shared bill that need funder approval
+create table expense_change_requests (
+  id           uuid primary key default gen_random_uuid(),
+  expense_id   uuid not null references expenses(id) on delete cascade,
+  requested_by uuid not null references profiles(id),
+  kind         text not null check (kind in ('edit','delete')),
+  proposed     jsonb not null,          -- the new values
+  status       request_status not null default 'pending',
+  created_at   timestamptz not null default now(),
+  decided_at   timestamptz
+);
+
+
+create table expense_change_approvals (
+  request_id uuid not null references expense_change_requests(id) on delete cascade,
+  funder_id  uuid not null references profiles(id),
+  decision   request_status not null default 'pending',
+  decided_at timestamptz,
+  primary key (request_id, funder_id)
+);
+
+
+-- audit trail visible to participants
+create table expense_history (
+  id         bigint generated always as identity primary key,
+  expense_id uuid not null references expenses(id) on delete cascade,
+  changed_by uuid not null references profiles(id),
+  action     text not null,             -- created, edited, approved, locked, deleted
+  old_data   jsonb,
+  new_data   jsonb,
+  created_at timestamptz not null default now()
+);
+
+
+create table notifications (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references profiles(id) on delete cascade,
+  type       text not null,             -- expense_added, i_paid, payment_confirmed, ...
+  title      text not null,
+  body       text not null,
+  data       jsonb not null default '{}',   -- group_id, expense_id, payment_id for deep links
+  is_read    boolean not null default false,
+  pushed_at  timestamptz,               -- set once the push has been sent
+  created_at timestamptz not null default now()
+);
+7. Derived views
+Create every view with security_invoker = true so that Row Level Security still applies to whoever queries it.
+-- net amount between two users in a group.
+-- a_owes_b is positive when user_a owes user_b, negative when user_b owes user_a
+create view pair_balances with (security_invoker = true) as
+select group_id,
+       least(debtor_id, creditor_id)    as user_a,
+       greatest(debtor_id, creditor_id) as user_b,
+       sum(case when debtor_id < creditor_id then amount else -amount end) as a_owes_b
+from (
+  select e.group_id, d.debtor_id, d.creditor_id, d.amount
+    from expense_debts d join expenses e on e.id = d.expense_id
+   where e.status <> 'deleted'
+  union all
+  select group_id, payer_id, receiver_id, -amount
+    from payments where status = 'confirmed'
+  union all
+  select group_id, debtor_id, creditor_id, amount
+    from ledger_adjustments
+) t
+group by group_id, least(debtor_id, creditor_id), greatest(debtor_id, creditor_id);
+
+
+-- each member's overall position: positive = is owed money, negative = owes money
+create view group_member_balances with (security_invoker = true) as
+select group_id, user_id, sum(net) as net
+from (
+  select group_id, user_a as user_id, -a_owes_b as net from pair_balances
+  union all
+  select group_id, user_b as user_id,  a_owes_b as net from pair_balances
+) x
+group by group_id, user_id;
+
+
+-- My Spending: each user's share per month and category across all groups
+create view monthly_spending with (security_invoker = true) as
+select s.user_id,
+       date_trunc('month', e.expense_date)::date as month,
+       e.category_id,
+       sum(s.share_amount) as total
+from expense_shares s
+join expenses e on e.id = s.expense_id
+where e.status <> 'deleted'
+group by s.user_id, date_trunc('month', e.expense_date), e.category_id;
+8. Functions and triggers
+Name
+	Type
+	Purpose
+	handle_new_user()
+	Trigger on auth.users
+	Creates the profiles row when someone signs up
+	generate_join_code()
+	Function
+	Random 10-character code without look-alike letters
+	join_group(code)
+	Edge Function
+	Checks the code, whether joining is paused, and attempt limits; adds the member; logs the attempt; notifies members
+	regenerate_join_code(group_id)
+	Function
+	Issues a new code and invalidates the old one
+	validate_expense(expense_id)
+	Function
+	Shares add up to the total, and payer amounts add up to the total
+	rebuild_expense_debts(expense_id)
+	Function
+	Recomputes expense_debts after shares or payers change
+	log_expense_history()
+	Trigger
+	Writes expense_history on any change
+	lock_expense_on_confirm()
+	Trigger on payments
+	When a payment becomes confirmed, locks the expenses in payment_allocations
+	apply_change_request(request_id)
+	Function
+	When all funders approve, applies the proposed change and logs it
+	simplified_transfers(group_id)
+	Function
+	Returns the fewest payments (from, to, amount) that settle the group; used for the preview
+	prevent_leave_with_balance()
+	Trigger on group_members
+	Blocks leaving when the balance is not zero
+	archive_group_if_settled(group_id)
+	Function
+	Archives a settled group and deactivates its join code
+	notify_*()
+	Triggers
+	Insert notifications rows for each event
+	send_overdue_reminders()
+	pg_cron job, daily
+	Creates reminders for balances open longer than the set number of days
+	9. Row Level Security summary
+Table
+	Read
+	Write
+	profiles
+	Yourself, accepted friends, and members of your groups
+	Yourself
+	payment_methods
+	Yourself, accepted friends, and members of your groups
+	Yourself
+	device_tokens
+	Yourself
+	Yourself
+	friendships
+	The two users involved
+	Requester creates; addressee updates
+	groups
+	Active members
+	Creator (pause joining, regenerate code, archive)
+	group_members
+	Members of the same group
+	Through the join function, leaving, or creator actions
+	expenses and related tables
+	Members of the group
+	Members, within the edit rules
+	payments
+	Payer, receiver
+	Payer creates; receiver confirms or rejects
+	expense_history
+	Members of the group
+	System only
+	notifications
+	Yourself
+	System creates; you mark read
+	10. Indexes
+* group_members (user_id) to list a user’s groups
+* expenses (group_id, expense_date desc) for group screens
+* expenses (status) where status is not deleted
+* expense_shares (user_id, expense_id) for My Spending
+* expense_debts (debtor_id) and (creditor_id)
+* payments (group_id, status) and (receiver_id, status) for pending confirmations
+* notifications (user_id, is_read, created_at desc) for the inbox
+* friendships (addressee_id, status)
+* join_attempts (user_id, created_at) for rate limiting
+11. Seed data
+Built-in categories (owner_id is null): Food, Groceries, Fuel, Travel, Hotel, Shopping, Entertainment, Other.
+12. Open design points
+* Simplify. The preview needs no extra data. Recording an applied simplification is the hardest part of the ledger. ledger_adjustments is the proposed mechanism, so that when a simplified payment is confirmed, the original pair debts reduce correctly. Design and test this before building it.
+* Payment allocation. A payment must be spread across the expenses it covers (oldest first by default). This is what locks an expense, so it needs careful tests, including partial payments.
+* Rounding. Leftover rupees go to the funder (equal split) or the largest creditor (debts). Unit tests should cover odd totals and many participants.
+* Phone verification. phone_verified exists for later SMS or WhatsApp verification.
+* Smaller units. If paisa ever matters, change amounts to paisa stored in bigint. All logic stays the same.
