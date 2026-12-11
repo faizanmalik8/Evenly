@@ -1,0 +1,74 @@
+/*
+ * Evenly design tokens (Tailwind v4 theme).
+ * Values come from the brief and were checked against the Figma frames
+ * (Home, Sign up, Empty states, Error, Group header, bottom navigation).
+ */
+@theme {
+  /* Brand */
+  --color-primary: #0f766e;
+  --color-primary-tint: #ccfbf1;
+  --color-primary-border: #0f766e33; /* teal at 20%: tint cards and avatar ring */
+  --color-accent: #f97316;
+
+  /* Surfaces and text */
+  --color-bg: #f8fafc;
+  --color-card: #ffffff;
+  --color-ink: #0f172a;
+  --color-muted: #475569;
+  --color-line: #e2e8f0;
+  --color-track: #e2e8f080; /* segmented control track */
+
+  /* Money direction */
+  --color-owed: #15803d; /* you are owed */
+  --color-owe: #c2410c; /* you owe */
+
+  /* Status chips: always colour AND a word */
+  --color-pending: #b45309;
+  --color-pending-bg: #fef3c7;
+  --color-waiting: #1d4ed8;
+  --color-waiting-bg: #dbeafe;
+  --color-confirmed: #15803d;
+  --color-confirmed-bg: #dcfce7;
+  --color-rejected: #b91c1c;
+  --color-rejected-bg: #fee2e2;
+
+  /* Extra avatar backgrounds used in Figma */
+  --color-avatar-rose: #ffe4e6;
+  --color-avatar-indigo: #e0e7ff;
+
+  /* Typography: Plus Jakarta Sans */
+  --font-sans:
+    'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+
+  --text-display: 24px;
+  --text-display--line-height: 30px;
+  --text-display--letter-spacing: -0.25px;
+  --text-title: 20px;
+  --text-title--line-height: 26px;
+  --text-title--letter-spacing: -0.2px;
+  --text-heading: 16px;
+  --text-heading--line-height: 22px;
+  --text-button: 15px;
+  --text-button--line-height: 20px;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-small: 13px;
+  --text-small--line-height: 18px;
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-label--letter-spacing: 0.1px;
+  --text-caption: 11px;
+  --text-caption--line-height: 14px;
+  --text-caption--letter-spacing: 0.2px;
+
+  /* Radii */
+  --radius-card: 16px;
+  --radius-control: 12px;
+
+  /* Shadows */
+  --shadow-card: 0px 2px 8px -2px #0f172a0f;
+  --shadow-nav: 0px -2px 5px #0f172a0a;
+
+  /* Layout */
+  --container-app: 448px;
+}
