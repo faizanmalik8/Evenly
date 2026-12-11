@@ -1,0 +1,2 @@
+-- Seed data for local development.
+-- Built-in categories (Database-Schema.md section 11) are added in Phase 4 with the categories migration.

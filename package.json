@@ -1,0 +1,15 @@
+{
+  "name": "evenly",
+  "private": true,
+  "description": "Evenly: split bills with friends. Root holds the Supabase CLI; the app lives in app/.",
+  "scripts": {
+    "supabase": "supabase",
+    "db:link": "supabase link",
+    "db:push": "supabase db push",
+    "db:new": "supabase migration new",
+    "db:types": "supabase gen types typescript --linked > app/src/lib/database.types.ts"
+  },
+  "devDependencies": {
+    "supabase": "^3.6.0"
+  }
+}
