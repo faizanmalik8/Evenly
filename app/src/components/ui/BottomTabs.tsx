@@ -2,24 +2,34 @@ import { NavLink } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { Icon, type IconName } from './Icon';
 
-type Tab = { to: string; label: string; icon: IconName; activeIcon: IconName };
+export type TabKey = 'home' | 'friends' | 'spending' | 'inbox' | 'profile';
+type Tab = { key: TabKey; to: string; label: string; icon: IconName; activeIcon: IconName };
 
 const primaryTabs: Tab[] = [
-  { to: '/', label: 'Home', icon: 'home', activeIcon: 'homeFilled' },
-  { to: '/friends', label: 'Friends', icon: 'group', activeIcon: 'groupFilled' },
-  { to: '/spending', label: 'Spending', icon: 'pieChart', activeIcon: 'pieChartFilled' },
-  { to: '/inbox', label: 'Inbox', icon: 'inbox', activeIcon: 'inboxFilled' },
-  { to: '/profile', label: 'Profile', icon: 'person', activeIcon: 'personFilled' },
+  { key: 'home', to: '/', label: 'Home', icon: 'home', activeIcon: 'homeFilled' },
+  { key: 'friends', to: '/friends', label: 'Friends', icon: 'group', activeIcon: 'groupFilled' },
+  {
+    key: 'spending',
+    to: '/spending',
+    label: 'Spending',
+    icon: 'pieChart',
+    activeIcon: 'pieChartFilled',
+  },
+  { key: 'inbox', to: '/inbox', label: 'Inbox', icon: 'inbox', activeIcon: 'inboxFilled' },
+  { key: 'profile', to: '/profile', label: 'Profile', icon: 'person', activeIcon: 'personFilled' },
 ];
 
 type BottomTabsProps = {
   /** Shows the orange dot on Inbox. */
   hasUnread?: boolean;
+  /** Which tabs to show. Each phase adds its tab (NOTES.md); defaults to all five. */
+  tabs?: TabKey[];
   className?: string;
 };
 
 /** Figma "Nav - Primary navigation": white bar, top border, 5 tabs, teal filled icon when active. */
-export function BottomTabs({ hasUnread = false, className }: BottomTabsProps) {
+export function BottomTabs({ hasUnread = false, tabs, className }: BottomTabsProps) {
+  const shown = tabs ? primaryTabs.filter((t) => tabs.includes(t.key)) : primaryTabs;
   return (
     <nav
       aria-label="Primary"
@@ -28,8 +38,8 @@ export function BottomTabs({ hasUnread = false, className }: BottomTabsProps) {
         className,
       )}
     >
-      <ul className="flex items-center justify-between">
-        {primaryTabs.map((tab) => (
+      <ul className="flex items-center justify-around">
+        {shown.map((tab) => (
           <li key={tab.to} className="flex-1">
             <NavLink
               to={tab.to}

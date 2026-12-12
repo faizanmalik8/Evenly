@@ -1,20 +1,23 @@
 import { Navigate, Outlet, useLocation, useMatches } from 'react-router-dom';
 import { ErrorState, LoadingState } from '@/components/ui';
+import { useMyProfile } from '@/features/profile/hooks';
+import { describeError } from '@/lib/queryClient';
 import { useAuth } from './authContext';
 
 /**
  * Each route declares who may see it with `handle: { access }`:
  * - 'public'    only when signed out (welcome, log in, sign up). Signed-in users go home.
- * - 'protected' only when signed in. Signed-out users go to the sign-in entry.
- * - 'any'       everyone.
+ * - 'setup'     signed in, phone number not saved yet (first-time setup). Others go home.
+ * - 'protected' signed in AND set up. Signed-out users go to Welcome; no phone yet -> setup.
+ * - 'any'       everyone (the screen handles each state itself, e.g. the reset-password link).
  * This is the ONLY component that redirects based on auth. Screens must not redirect on their own.
  */
-export type RouteAccess = 'public' | 'protected' | 'any';
+export type RouteAccess = 'public' | 'setup' | 'protected' | 'any';
 export type RouteHandle = { access?: RouteAccess };
 
-/** Where signed-out users land. Becomes '/welcome' in Phase 1. */
 export const SIGNED_OUT_HOME = '/welcome';
 export const SIGNED_IN_HOME = '/';
+export const SETUP_PATH = '/setup';
 
 export function RouteGuard() {
   const auth = useAuth();
@@ -25,6 +28,11 @@ export function RouteGuard() {
       .reverse()
       .map((m) => (m.handle as RouteHandle | undefined)?.access)
       .find(Boolean) ?? 'protected';
+
+  const needsProfile = auth.status === 'signedIn' && (access === 'protected' || access === 'setup');
+  const profile = useMyProfile(
+    needsProfile && auth.status === 'signedIn' ? auth.session.user.id : undefined,
+  );
 
   if (access === 'any') return <Outlet />;
 
@@ -39,11 +47,28 @@ export function RouteGuard() {
     );
   }
 
-  if (access === 'protected' && auth.status === 'signedOut') {
+  if (auth.status === 'signedOut') {
+    if (access === 'public') return <Outlet />;
     return <Navigate to={SIGNED_OUT_HOME} replace state={{ from: location.pathname }} />;
   }
-  if (access === 'public' && auth.status === 'signedIn') {
-    return <Navigate to={SIGNED_IN_HOME} replace />;
+
+  // Signed in from here on.
+  if (access === 'public') return <Navigate to={SIGNED_IN_HOME} replace />;
+
+  if (profile.isPending) return <LoadingState label="Loading your profile…" />;
+  if (profile.isError) {
+    return (
+      <ErrorState
+        title="Couldn't load your profile"
+        description={describeError(profile.error)}
+        onRetry={() => void profile.refetch()}
+        retrying={profile.isFetching}
+      />
+    );
   }
+
+  const isSetUp = Boolean(profile.data.phone);
+  if (access === 'protected' && !isSetUp) return <Navigate to={SETUP_PATH} replace />;
+  if (access === 'setup' && isSetUp) return <Navigate to={SIGNED_IN_HOME} replace />;
   return <Outlet />;
 }

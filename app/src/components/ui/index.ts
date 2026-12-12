@@ -1,7 +1,7 @@
 export { Amount } from './Amount';
 export { AppHeader } from './AppHeader';
 export { Avatar, AvatarStack } from './Avatar';
-export { BottomTabs } from './BottomTabs';
+export { BottomTabs, type TabKey } from './BottomTabs';
 export { Button } from './Button';
 export { Card } from './Card';
 export { Chip } from './Chip';
@@ -15,3 +15,7 @@ export { Input } from './Input';
 export { PillAction } from './PillAction';
 export { LoadingState, Spinner } from './Spinner';
 export { QueryBoundary } from './QueryBoundary';
+export { ChoiceChips } from './ChoiceChips';
+export { FormMessage, ListGroup, ListRow } from './ListRow';
+export { Sheet } from './Sheet';
+export { Switch } from './Switch';

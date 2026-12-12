@@ -5,10 +5,27 @@ import { envResult } from '@/lib/env';
 import { AppLayout } from './AppLayout';
 import { EnvErrorScreen } from './EnvErrorScreen';
 import { Providers } from './Providers';
-import { RouteGuard, type RouteHandle } from './RouteGuard';
-import { SetupCheckPage } from './SetupCheckPage';
+import { RouteGuard, type RouteAccess, type RouteHandle } from './RouteGuard';
+import { TabsLayout } from './TabsLayout';
 
+// Every screen is loaded on demand to keep the first load small.
 const DesignPage = lazy(() => import('@/dev/DesignPage'));
+const WelcomePage = lazy(() => import('@/features/auth/components/WelcomePage'));
+const SignUpPage = lazy(() => import('@/features/auth/components/SignUpPage'));
+const LogInPage = lazy(() => import('@/features/auth/components/LogInPage'));
+const ForgotPasswordPage = lazy(() => import('@/features/auth/components/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('@/features/auth/components/ResetPasswordPage'));
+const SetupPage = lazy(() => import('@/features/profile/components/SetupPage'));
+const HomePage = lazy(() => import('./HomePage'));
+const ProfilePage = lazy(() => import('@/features/profile/components/ProfilePage'));
+const AccountSettingsPage = lazy(() => import('@/features/profile/components/AccountSettingsPage'));
+const ChangePasswordPage = lazy(() => import('@/features/profile/components/ChangePasswordPage'));
+const PaymentMethodsPage = lazy(() => import('@/features/profile/components/PaymentMethodsPage'));
+const PaymentMethodFormPage = lazy(
+  () => import('@/features/profile/components/PaymentMethodFormPage'),
+);
+
+const access = (a: RouteAccess) => ({ access: a }) satisfies RouteHandle;
 
 /** /dev/design needs no backend, so it works even before .env.local is filled in. Dev builds only. */
 const devRoutes: RouteObject[] = import.meta.env.DEV
@@ -36,22 +53,33 @@ const appRoutes: RouteObject[] = envResult.ok
           {
             element: <RouteGuard />,
             children: [
+              // Signed out only
+              { path: '/welcome', element: <WelcomePage />, handle: access('public') },
+              { path: '/signup', element: <SignUpPage />, handle: access('public') },
+              { path: '/login', element: <LogInPage />, handle: access('public') },
               {
-                path: '/',
-                element: <SetupCheckPage />,
-                handle: { access: 'any' } satisfies RouteHandle,
+                path: '/forgot-password',
+                element: <ForgotPasswordPage />,
+                handle: access('public'),
               },
-              // Phase 1 adds /welcome, /signup, /login ... with access 'public', and protected app screens.
+              // Opened from the reset email; the screen handles signed-in and expired links itself
+              { path: '/reset-password', element: <ResetPasswordPage />, handle: access('any') },
+              // Signed in, phone not saved yet
+              { path: '/setup', element: <SetupPage />, handle: access('setup') },
+              // Signed in and set up (default access is 'protected')
               {
-                path: '/welcome',
-                element: <Navigate to="/" replace />,
-                handle: { access: 'any' } satisfies RouteHandle,
+                element: <TabsLayout />,
+                children: [
+                  { path: '/', element: <HomePage /> },
+                  { path: '/profile', element: <ProfilePage /> },
+                ],
               },
-              {
-                path: '*',
-                element: <Navigate to="/" replace />,
-                handle: { access: 'any' } satisfies RouteHandle,
-              },
+              { path: '/profile/settings', element: <AccountSettingsPage /> },
+              { path: '/profile/settings/password', element: <ChangePasswordPage /> },
+              { path: '/profile/payment-methods', element: <PaymentMethodsPage /> },
+              { path: '/profile/payment-methods/new', element: <PaymentMethodFormPage /> },
+              { path: '/profile/payment-methods/:id/edit', element: <PaymentMethodFormPage /> },
+              { path: '*', element: <Navigate to="/" replace />, handle: access('any') },
             ],
           },
         ],

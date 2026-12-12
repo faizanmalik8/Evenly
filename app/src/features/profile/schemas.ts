@@ -84,3 +84,5 @@ export function maskAccountNumber(value: string): string {
   const hiddenGroups = Math.min(3, Math.ceil((compact.length - 4) / 4));
   return [...Array<string>(hiddenGroups).fill('••••'), last].join(' ');
 }
+
+export const PHONE_TAKEN = 'This number is already used by another account.';
