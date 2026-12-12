@@ -42,11 +42,11 @@ create type request_status      as enum ('pending','approved','rejected');
 3. Identity and friends
 create table profiles (
   id             uuid primary key references auth.users(id) on delete cascade,
-  full_name      text not null,
-  phone          text unique,              -- E.164, e.g. +923001234567
+  full_name      text not null check (char_length(btrim(full_name)) between 1 and 80),
+  phone          text unique check (phone ~ '^\+923[0-9]{9}$'),  -- E.164 Pakistani mobile, e.g. +923001234567
   phone_verified boolean not null default false,
-  avatar_url     text,
   created_at     timestamptz not null default now()
+  -- no avatar_url: no profile photo (NOTES.md, 2026-12-12)
 );
 
 
@@ -63,10 +63,10 @@ create table payment_methods (
   id             uuid primary key default gen_random_uuid(),
   user_id        uuid not null references profiles(id) on delete cascade,
   type           payment_method_type not null,
-  title          text not null,            -- e.g. My Meezan account
-  account_holder text,
-  bank_name      text,
-  account_number text not null,            -- IBAN, Raast ID, or wallet number
+  title          text not null,            -- e.g. My Meezan account (1-60 chars)
+  account_holder text not null,            -- required (NOTES.md, 2026-12-12)
+  bank_name      text,                     -- not shown in the app; the title covers it
+  account_number text not null,            -- IBAN, Raast ID, or wallet number (1-34 chars)
   is_default     boolean not null default false,
   created_at     timestamptz not null default now()
 );
@@ -341,6 +341,12 @@ Name
 	handle_new_user()
 	Trigger on auth.users
 	Creates the profiles row when someone signs up
+	payment_methods_keep_one_default()
+	Trigger on payment_methods
+	First method becomes the default; making one the default clears the old one
+	payment_methods_promote_default()
+	Trigger on payment_methods
+	Deleting the default makes the oldest remaining method the default
 	generate_join_code()
 	Function
 	Random 10-character code without look-alike letters
