@@ -10,7 +10,11 @@ const envSchema = z.object({
     .string({ error: 'is missing' })
     .trim()
     .min(1, 'is missing')
-    .pipe(z.url({ error: 'must be a full URL, e.g. https://abcd.supabase.co' })),
+    .pipe(z.url({ error: 'must be a full URL, e.g. https://abcd.supabase.co' }))
+    .refine(hasNoPath, {
+      message:
+        'must be only the project URL, e.g. https://abcd.supabase.co. Remove anything after the domain, such as /rest/v1/.',
+    }),
   VITE_SUPABASE_ANON_KEY: z
     .string({ error: 'is missing' })
     .trim()
@@ -29,6 +33,13 @@ export type Env = {
 };
 
 export type EnvResult = { ok: true; env: Env } | { ok: false; problems: string[] };
+
+/** True when the URL is only an origin (a trailing "/" is allowed): no path, query or hash. */
+function hasNoPath(url: string): boolean {
+  if (!URL.canParse(url)) return true; // not a URL at all: the z.url() check above reports it
+  const u = new URL(url);
+  return (u.pathname === '/' || u.pathname === '') && !u.search && !u.hash;
+}
 
 /** Detects a Supabase secret key: new-style `sb_secret_...` or a legacy JWT with role service_role. */
 export function looksLikeServiceKey(key: string): boolean {

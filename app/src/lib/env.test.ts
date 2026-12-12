@@ -34,6 +34,17 @@ describe('parseEnv', () => {
     expect(r.ok).toBe(false);
   });
 
+  it.each([
+    'https://abc.supabase.co/rest/v1/',
+    'https://abc.supabase.co/rest/v1',
+    'https://abc.supabase.co/auth/v1',
+    'https://abc.supabase.co?x=1',
+  ])('rejects a URL with an extra path or query: %s', (url) => {
+    const r = parseEnv({ VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: anon });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.problems[0]).toMatch(/VITE_SUPABASE_URL .*\/rest\/v1/);
+  });
+
   it('refuses a service role key', () => {
     const r = parseEnv({
       VITE_SUPABASE_URL: 'https://abc.supabase.co',
