@@ -16,7 +16,11 @@ const LogInPage = lazy(() => import('@/features/auth/components/LogInPage'));
 const ForgotPasswordPage = lazy(() => import('@/features/auth/components/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('@/features/auth/components/ResetPasswordPage'));
 const SetupPage = lazy(() => import('@/features/profile/components/SetupPage'));
-const HomePage = lazy(() => import('./HomePage'));
+const HomePage = lazy(() => import('@/features/groups/components/HomePage'));
+const CreateGroupPage = lazy(() => import('@/features/groups/components/CreateGroupPage'));
+const GroupReadyPage = lazy(() => import('@/features/groups/components/GroupReadyPage'));
+const JoinGroupPage = lazy(() => import('@/features/groups/components/JoinGroupPage'));
+const GroupPage = lazy(() => import('@/features/groups/components/GroupPage'));
 const ProfilePage = lazy(() => import('@/features/profile/components/ProfilePage'));
 const AccountSettingsPage = lazy(() => import('@/features/profile/components/AccountSettingsPage'));
 const ChangePasswordPage = lazy(() => import('@/features/profile/components/ChangePasswordPage'));
@@ -74,6 +78,12 @@ const appRoutes: RouteObject[] = envResult.ok
                   { path: '/profile', element: <ProfilePage /> },
                 ],
               },
+              { path: '/groups/new', element: <CreateGroupPage /> },
+              { path: '/groups/:id', element: <GroupPage /> },
+              { path: '/groups/:id/ready', element: <GroupReadyPage /> },
+              // /join/:code is what the group QR link opens
+              { path: '/join', element: <JoinGroupPage /> },
+              { path: '/join/:code', element: <JoinGroupPage /> },
               { path: '/profile/settings', element: <AccountSettingsPage /> },
               { path: '/profile/settings/password', element: <ChangePasswordPage /> },
               { path: '/profile/payment-methods', element: <PaymentMethodsPage /> },

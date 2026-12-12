@@ -1,0 +1,263 @@
+import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  AppHeader,
+  Avatar,
+  Button,
+  FormMessage,
+  PillAction,
+  QueryBoundary,
+  Sheet,
+  Switch,
+} from '@/components/ui';
+import { useUserId } from '@/features/profile/hooks';
+import { formatDate } from '@/lib/dates';
+import { describeError } from '@/lib/queryClient';
+import { useGoBack } from '@/lib/useGoBack';
+import {
+  useGroup,
+  useGroupLiveUpdates,
+  useLeaveGroup,
+  useRegenerateJoinCode,
+  useSetJoinEnabled,
+} from '../hooks';
+import type { Group } from '../types';
+import { GroupCodeCard } from './GroupCodeCard';
+import { GroupNotFound } from './GroupReadyPage';
+import { ShareGroupButton } from './ShareGroupButton';
+
+/**
+ * Figma "Group — Members". Phase 3 shows the members list; the Expenses and Balances tabs and
+ * each member's balance arrive in Phases 4-5. Updates live when someone joins or leaves.
+ */
+export default function GroupPage() {
+  const { id = '' } = useParams();
+  const group = useGroup(id);
+  useGroupLiveUpdates(id);
+  const goBack = useGoBack('/');
+  const [sheet, setSheet] = useState<'code' | 'leave' | null>(null);
+
+  return (
+    <>
+      <AppHeader
+        title={group.data?.name ?? 'Group'}
+        onBack={goBack}
+        action={
+          group.data ? (
+            <PillAction icon="qrCode" onClick={() => setSheet('code')}>
+              Share QR / ID
+            </PillAction>
+          ) : undefined
+        }
+      />
+      <main className="flex flex-col gap-4 px-4 pb-8">
+        <QueryBoundary
+          query={group}
+          loadingLabel="Loading the group…"
+          errorTitle="Couldn't load the group"
+        >
+          {(g) =>
+            g ? (
+              <>
+                {!g.join_enabled && (
+                  <p className="rounded-control bg-track px-4 py-3 text-small text-muted">
+                    Joining is paused. New people can't join until the creator turns it back on.
+                  </p>
+                )}
+                <MembersList group={g} />
+                <Button
+                  fullWidth
+                  variant="secondary"
+                  icon="qrCode"
+                  onClick={() => setSheet('code')}
+                >
+                  Group code &amp; invite
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setSheet('leave')}
+                  className="mx-auto mt-4 min-h-12 px-6 text-body font-semibold text-rejected"
+                >
+                  Leave group
+                </button>
+                <GroupCodeSheet group={g} open={sheet === 'code'} onClose={() => setSheet(null)} />
+                <LeaveGroupSheet
+                  group={g}
+                  open={sheet === 'leave'}
+                  onClose={() => setSheet(null)}
+                />
+              </>
+            ) : (
+              <GroupNotFound />
+            )
+          }
+        </QueryBoundary>
+      </main>
+    </>
+  );
+}
+
+function MembersList({ group }: { group: Group }) {
+  const me = useUserId();
+  return (
+    <section aria-labelledby="members-heading">
+      <h2 id="members-heading" className="mb-2 text-heading font-semibold">
+        Members ({group.members.length})
+      </h2>
+      <ul className="overflow-hidden rounded-card border border-line bg-card shadow-card [&>*+*]:border-t [&>*+*]:border-line">
+        {group.members.map((m) => {
+          const name = m.profile?.full_name ?? 'Member';
+          return (
+            <li key={m.user_id} className="flex items-center gap-3 px-4 py-3">
+              <Avatar
+                name={name}
+                seed={m.user_id}
+                size="sm"
+                className="size-10 border-0 text-label font-semibold"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-heading font-medium">
+                  {name}
+                  {m.user_id === me && ' (You)'}
+                </p>
+                <p className="text-small text-muted">Joined {formatDate(m.joined_at)}</p>
+              </div>
+              {m.role === 'creator' && (
+                <span className="shrink-0 rounded-full bg-primary-tint px-2 py-0.5 text-caption font-semibold text-primary">
+                  Creator
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Figma "Group code" sheet. Pause joining and Regenerate code are for the creator only. */
+function GroupCodeSheet({
+  group,
+  open,
+  onClose,
+}: {
+  group: Group;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const me = useUserId();
+  const isCreator = group.members.some((m) => m.user_id === me && m.role === 'creator');
+  const setEnabled = useSetJoinEnabled(group.id);
+  const regenerate = useRegenerateJoinCode(group.id);
+  const [confirmNew, setConfirmNew] = useState(false);
+
+  function close() {
+    setConfirmNew(false);
+    setEnabled.reset();
+    regenerate.reset();
+    onClose();
+  }
+
+  if (confirmNew) {
+    return (
+      <Sheet
+        open={open}
+        onClose={close}
+        title="Make a new code?"
+        description="The current QR code and ID stop working straight away. Anyone who hasn't joined yet will need the new one."
+      >
+        {regenerate.isError && <FormMessage>{describeError(regenerate.error)}</FormMessage>}
+        <Button
+          fullWidth
+          loading={regenerate.isPending}
+          onClick={() => regenerate.mutate(undefined, { onSuccess: () => setConfirmNew(false) })}
+        >
+          Make new code
+        </Button>
+        <Button fullWidth variant="secondary" onClick={() => setConfirmNew(false)}>
+          Cancel
+        </Button>
+      </Sheet>
+    );
+  }
+
+  return (
+    <Sheet open={open} onClose={close} title="Group code">
+      <GroupCodeCard code={group.join_code} groupName={group.name} />
+      <div className="mt-2">
+        <ShareGroupButton code={group.join_code} groupName={group.name} />
+      </div>
+      {regenerate.isSuccess && (
+        <FormMessage tone="success">New code made. The old one no longer works.</FormMessage>
+      )}
+      {isCreator && (
+        <>
+          <Switch
+            className="mt-2"
+            label="Pause joining"
+            checked={!group.join_enabled}
+            disabled={setEnabled.isPending}
+            onChange={(paused) => setEnabled.mutate(!paused)}
+            hint="Temporarily stop new people from joining"
+          />
+          {setEnabled.isError && <FormMessage>{describeError(setEnabled.error)}</FormMessage>}
+          <button
+            type="button"
+            onClick={() => setConfirmNew(true)}
+            className="mx-auto min-h-12 px-6 text-body font-semibold text-rejected"
+          >
+            Regenerate code
+          </button>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+function LeaveGroupSheet({
+  group,
+  open,
+  onClose,
+}: {
+  group: Group;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const me = useUserId();
+  const navigate = useNavigate();
+  const leave = useLeaveGroup(group.id);
+  const isCreator = group.members.some((m) => m.user_id === me && m.role === 'creator');
+  const others = group.members.filter((m) => m.user_id !== me);
+  const heir = isCreator ? others[0]?.profile?.full_name : undefined;
+
+  return (
+    <Sheet
+      open={open}
+      onClose={() => {
+        leave.reset();
+        onClose();
+      }}
+      title={`Leave ${group.name}?`}
+      description={
+        heir
+          ? `You'll stop seeing this group. ${heir} becomes the group creator. You can join again later with the group code.`
+          : "You'll stop seeing this group. You can join again later with the group code."
+      }
+    >
+      {leave.isError && <FormMessage>{describeError(leave.error)}</FormMessage>}
+      <Button
+        fullWidth
+        className="bg-rejected text-white hover:bg-rejected/90"
+        loading={leave.isPending}
+        onClick={() =>
+          leave.mutate(undefined, { onSuccess: () => void navigate('/', { replace: true }) })
+        }
+      >
+        Leave group
+      </Button>
+      <Button fullWidth variant="secondary" onClick={onClose}>
+        Stay
+      </Button>
+    </Sheet>
+  );
+}

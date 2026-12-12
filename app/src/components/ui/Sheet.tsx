@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
+import { IconButton } from './IconButton';
 
 type SheetProps = {
   open: boolean;
@@ -74,9 +75,12 @@ export function Sheet({ open, onClose, title, description, children }: SheetProp
         )}
       >
         <div aria-hidden="true" className="mx-auto mb-4 h-1 w-10 rounded-full bg-line" />
-        <h2 id={titleId} className="text-title font-bold">
-          {title}
-        </h2>
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={titleId} className="pt-2 text-title font-bold">
+            {title}
+          </h2>
+          <IconButton icon="close" label="Close" onClick={onClose} className="border-0 bg-bg" />
+        </div>
         {description && (
           <p id={descId} className="mt-1 text-body text-muted">
             {description}

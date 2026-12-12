@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Navigate, Outlet, useLocation, useMatches } from 'react-router-dom';
 import { ErrorState, LoadingState } from '@/components/ui';
 import { useMyProfile } from '@/features/profile/hooks';
@@ -19,6 +20,21 @@ export const SIGNED_OUT_HOME = '/welcome';
 export const SIGNED_IN_HOME = '/';
 export const SETUP_PATH = '/setup';
 
+/**
+ * Where to go after signing in, e.g. a group join link opened while signed out.
+ * Kept per browser tab; cleared once the user reaches it.
+ */
+const RETURN_KEY = 'evenly.returnTo';
+
+function readReturnTo(): string | null {
+  try {
+    const v = sessionStorage.getItem(RETURN_KEY);
+    return v && v.startsWith('/') && !v.startsWith('//') ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 export function RouteGuard() {
   const auth = useAuth();
   const location = useLocation();
@@ -33,6 +49,19 @@ export function RouteGuard() {
   const profile = useMyProfile(
     needsProfile && auth.status === 'signedIn' ? auth.session.user.id : undefined,
   );
+
+  const path = location.pathname + location.search;
+  const remember = auth.status === 'signedOut' && (access === 'protected' || access === 'setup');
+  useEffect(() => {
+    try {
+      if (remember && location.pathname !== SIGNED_IN_HOME)
+        sessionStorage.setItem(RETURN_KEY, path);
+      else if (readReturnTo() === path && access === 'protected')
+        sessionStorage.removeItem(RETURN_KEY);
+    } catch {
+      // storage blocked: the user simply lands on Home
+    }
+  }, [remember, path, access, location.pathname]);
 
   if (access === 'any') return <Outlet />;
 
@@ -53,7 +82,7 @@ export function RouteGuard() {
   }
 
   // Signed in from here on.
-  if (access === 'public') return <Navigate to={SIGNED_IN_HOME} replace />;
+  if (access === 'public') return <Navigate to={readReturnTo() ?? SIGNED_IN_HOME} replace />;
 
   if (profile.isPending) return <LoadingState label="Loading your profile…" />;
   if (profile.isError) {
@@ -69,6 +98,7 @@ export function RouteGuard() {
 
   const isSetUp = Boolean(profile.data.phone);
   if (access === 'protected' && !isSetUp) return <Navigate to={SETUP_PATH} replace />;
-  if (access === 'setup' && isSetUp) return <Navigate to={SIGNED_IN_HOME} replace />;
+  if (access === 'setup' && isSetUp)
+    return <Navigate to={readReturnTo() ?? SIGNED_IN_HOME} replace />;
   return <Outlet />;
 }

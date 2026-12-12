@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContextValue } from './authContext';
@@ -50,6 +50,7 @@ function renderAt(path: string) {
           page('reset-password', 'any'),
           page('home'),
           page('profile'),
+          { path: '/join/:code', element: <p>join screen</p> },
         ],
       },
     ],
@@ -61,6 +62,33 @@ function renderAt(path: string) {
 describe('RouteGuard', () => {
   beforeEach(() => {
     profile = ready('+923001234567');
+    sessionStorage.clear();
+  });
+
+  it('returns to a join link after logging in', async () => {
+    auth = signedOut;
+    renderAt('/join/K7QMX2PA9R');
+    expect(await screen.findByText('welcome screen')).toBeInTheDocument();
+    expect(sessionStorage.getItem('evenly.returnTo')).toBe('/join/K7QMX2PA9R');
+    cleanup();
+    auth = signedIn;
+    renderAt('/login');
+    expect(await screen.findByText('join screen')).toBeInTheDocument();
+    expect(sessionStorage.getItem('evenly.returnTo')).toBeNull();
+  });
+
+  it('returns to a join link after first-time setup', async () => {
+    sessionStorage.setItem('evenly.returnTo', '/join/K7QMX2PA9R');
+    auth = signedIn;
+    renderAt('/setup');
+    expect(await screen.findByText('join screen')).toBeInTheDocument();
+  });
+
+  it('ignores unsafe return paths', async () => {
+    sessionStorage.setItem('evenly.returnTo', '//evil.example.com');
+    auth = signedIn;
+    renderAt('/login');
+    expect(await screen.findByText('home screen')).toBeInTheDocument();
   });
 
   it('sends signed-out users from app screens to Welcome', async () => {
