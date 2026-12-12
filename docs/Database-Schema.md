@@ -88,9 +88,9 @@ create unique index friendship_pair on friendships
 4. Groups
 create table groups (
   id           uuid primary key default gen_random_uuid(),
-  name         text not null,
+  name         text not null,              -- 1-60 chars
   created_by   uuid not null references profiles(id),
-  join_code    text not null unique,       -- random, 10 characters, no look-alike letters
+  join_code    text not null unique,       -- random, 10 characters from ABCDEFGHJKMNPQRSTUVWXYZ23456789 (no 0/O/1/I/L)
   join_enabled boolean not null default true,
   status       group_status not null default 'active',
   created_at   timestamptz not null default now(),
@@ -350,9 +350,21 @@ Name
 	generate_join_code()
 	Function
 	Random 10-character code without look-alike letters
+	create_group(name)
+	Function (security definer)
+	Creates the group with a fresh code; the caller becomes creator and member
 	join_group(code)
-	Edge Function
-	Checks the code, whether joining is paused, and attempt limits; adds the member; logs the attempt; notifies members
+	Function (security definer; was Edge Function, NOTES.md 2026-12-12)
+	Checks the code, archived, paused, and attempt limits (5 wrong per minute, 20 per hour); adds or re-activates the member; logs the attempt; returns a status. Join notifications come in Phase 6
+	set_join_enabled(group_id, enabled)
+	Function (security definer)
+	Creator pauses or resumes joining
+	leave_group(group_id)
+	Function (security definer)
+	Marks the member as left; a leaving creator hands the role to the longest-standing member. Zero-balance check added in Phase 5
+	is_group_member(group_id), shares_group_with(user_id)
+	Functions (security definer)
+	Membership checks used by RLS policies
 	regenerate_join_code(group_id)
 	Function
 	Issues a new code and invalidates the old one
@@ -391,10 +403,10 @@ Table
 	Read
 	Write
 	profiles
-	Yourself, accepted friends, and members of your groups
-	Yourself
+	Yourself, and anyone who is or was in a group you are an active member of (Friends dropped)
+	Yourself (name and phone only)
 	payment_methods
-	Yourself, accepted friends, and members of your groups
+	Yourself, and members of your groups (same rule as profiles)
 	Yourself
 	device_tokens
 	Yourself
@@ -404,10 +416,13 @@ Table
 	Requester creates; addressee updates
 	groups
 	Active members
-	Creator (pause joining, regenerate code, archive)
+	Only through functions: create_group, set_join_enabled, regenerate_join_code (creator)
 	group_members
-	Members of the same group
-	Through the join function, leaving, or creator actions
+	Active members of the same group
+	Only through functions: create_group, join_group, leave_group
+	join_attempts
+	Nobody (functions only)
+	join_group only
 	expenses and related tables
 	Members of the group
 	Members, within the edit rules
