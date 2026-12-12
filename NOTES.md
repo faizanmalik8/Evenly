@@ -27,6 +27,7 @@
 | 2026-12-12 | **Migrations are applied by hand** in the Supabase dashboard SQL Editor (user's choice), not with `supabase db push`. Each phase gives the user its migration file to paste. `20261212120000_identity.sql` is applied. If the CLI is used later, first run `npx supabase migration repair --status applied <version>` for each hand-applied migration. Dashboard: Confirm email off; Site URL and redirect `http://localhost:5173/**` set. |
 | 2026-12-12 | **Phase 1 tested by the user on the hosted project: working.** |
 | 2026-12-12 | **Friends dropped for now (Phase 2 skipped).** B1-B4 are not built: no friend requests, friend list, `friendships` table, Friends tab or friend notifications. People connect only by joining the same group (group QR or ID). Consequences: payment methods and profiles are visible only to yourself and members of a shared group (RLS widened in Phase 3); creating a group (C1) is name only, with no "pick friends" step, and others join with the group QR/ID; the phone number is shown to group members (no longer "how friends find you"). Next phase is Phase 3 (Groups). |
+| 2026-12-12 | **Phase 3 decisions (approved).** (1) Members join only by group QR or pasted ID; no adding by phone (answers Q7b). (2) Join rate limit: 5 wrong codes per minute and 20 per hour per user (answers Q11). (3) Joining runs in a Postgres `security definer` function `join_group(code)` in the pasted migration, not an Edge Function; same checks (code, paused, archived, rate limit), and it logs every attempt. (4) New libraries: `qrcode` (draw QR) and `qr-scanner` (camera scan). (5) Join code: 10 random characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0/O/1/I/L), shown as `K7QMX-2PA9R`; input ignores case, spaces and dashes. Figma's `EVN-MURREE-482` style is not used (guessable). (6) The QR holds a link `<site origin>/join/<CODE>`, drawn live from the current site, so it works on localhost and Vercel without changes; the in-app scanner also accepts a bare code. (7) If the creator leaves, the creator role passes to the longest-standing active member. Home cards show name and members only until Phases 4-5 add totals, balances and the status chip (Q9 moves to Phase 5). Archive (C8) moves to Phase 5. Leaving is always allowed until balances exist (Phase 5 adds the zero-balance rule). |
 
 ## Known, accepted for now
 - PWA icons and favicon are simple placeholders (teal square with an "E"). Branding is not decided (TechStack section 11).
@@ -45,15 +46,15 @@ Identity and friends:
 5. ~~Personal QR~~: answered, there is none (see Decisions).
 6. ~~Profile photo~~: answered, none (see Decisions).
 7. ~~Friends / phone search~~: Friends dropped for now (see Decisions).
-7b. (Phase 3) With no friend list, should the creator also be able to add members by typing their phone number when creating a group, or do members only join by scanning the group QR / pasting the ID?
+7b. ~~Adding members by phone~~: no, QR/ID only (see Decisions).
 
 Design:
 8. ~~Chip wording~~: answered, see Decisions.
-9. What does a **group-level** status chip (Pending / Waiting / Confirmed on Home cards) mean? Not defined in the Feature List.
+9. (Phase 5) What does a **group-level** status chip (Pending / Waiting / Confirmed on Home cards) mean? Not defined in the Feature List. Suggestion: "Waiting" while anyone in the group still owes money.
 10. Screens with no Figma frame (to be built in the same style): Verify email, Forgot password, First-time setup, Account settings, Edit payment method, Group settings (pause, regenerate, archive, leave), Change request approval, Edit history, QR scanner (group QR only), Spending drill-down list.
 
 Later:
-11. (Phase 3) Join attempt rate limit numbers (attempts per minute/hour).
+11. ~~Join rate limit~~: 5/minute, 20/hour (see Decisions).
 12. (Phase 6) Overdue reminder threshold ("several days").
 13. (Phase 5) Simplify recording and payment allocation design: to be proposed, not built.
 
