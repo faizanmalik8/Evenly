@@ -11,7 +11,7 @@ const tones: Record<ChipStatus, string> = {
 
 type ChipProps = {
   status: ChipStatus;
-  /** Override the word, e.g. Figma's short "Waiting" on cards. A word is always required. */
+  /** Override the word for a special case (e.g. "Connected"). A word is always required. */
   label?: string;
   className?: string;
 };

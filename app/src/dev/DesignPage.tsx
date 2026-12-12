@@ -127,7 +127,6 @@ export default function DesignPage() {
           <Chip status="waiting" />
           <Chip status="confirmed" />
           <Chip status="rejected" />
-          <Chip status="waiting" label="Waiting" />
         </div>
       </Section>
 

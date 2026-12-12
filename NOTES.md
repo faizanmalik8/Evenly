@@ -17,6 +17,10 @@
 | 2026-12-12 | Supabase CLI 3 writes `supabase/config.jsonc` (not `config.toml` as in the brief). Same purpose. |
 | 2026-12-12 | Query defaults: 2 retries (none for 4xx), `networkMode: 'always'` so offline requests fail with a message instead of pausing as an endless spinner; every request has a 15 s timeout via the Supabase client's fetch. |
 | 2026-12-12 | Push: FCM plan for the PWA documented in `docs/FCM-Setup.md` (built in Phase 6). |
+| 2026-12-12 | **Phone number (answers Q4).** Required at first-time setup. Pakistani mobile numbers only. The field shows a fixed `+92` prefix; the user types the 10 digits starting with `3` (not `0`, not `92`), e.g. `3001234567`. Stored as E.164 `+923001234567` in `profiles.phone` (unique). |
+| 2026-12-12 | **No personal QR code (answers Q5).** Feature A4 is removed, and so is B1 (add friend by QR scan). The only QR in the app is the group QR: people join a group by scanning it (or pasting its ID). The in-app scanner is still needed, for groups only. |
+| 2026-12-12 | **No profile photo (answers Q6).** "Photo" is dropped from A2; the profile is name + phone. No `avatars` Storage bucket. The Phase 1 migration leaves out `profiles.avatar_url`, and Database-Schema.md is updated to match. Lists show people by name (initials can be drawn from the name, no image). |
+| 2026-12-12 | **Payment status words (answers Q8).** Before the payer taps "I paid": **Waiting**. After the payer taps "I paid", until the funder acts: **Paid, waiting for confirmation**. After the funder accepts: **Confirmed**. If the funder rejects: **Rejected**. Code keeps the status names `pending` / `waiting` / `confirmed` / `rejected`; only the words shown change. |
 
 ## Known, accepted for now
 - PWA icons and favicon are simple placeholders (teal square with an "E"). Branding is not decided (TechStack section 11).
@@ -31,15 +35,16 @@ Money and rounding (Phase 4), **do not guess**:
 3. By-item: an item shared by N people whose price does not divide by N: who gets the leftover?
 
 Identity and friends:
-4. (Phase 1) Is a phone number required at first-time setup? Validate as Pakistani `+92 3XX XXXXXXX` only?
-5. (Phase 1) What does the personal QR encode: the profile UUID, or a separate replaceable code?
-6. (Phase 1) Profile photo (A2) needs a Storage bucket (`avatars`). TechStack reserves Storage for receipts later. Proposal: add a public-read, owner-write `avatars` bucket in Phase 1.
-7. (Phase 2) Profile RLS hides strangers, so phone search (B2) and QR friend requests (B1) need a `security definer` RPC (e.g. `find_user_by_phone(phone)` returning only id, name, avatar). Not listed in the schema; propose in Phase 2.
+4. ~~Phone at setup~~: answered, see Decisions.
+5. ~~Personal QR~~: answered, there is none (see Decisions).
+6. ~~Profile photo~~: answered, none (see Decisions).
+7. (Phase 2) Profile RLS hides strangers, so phone search (B2) needs a `security definer` RPC (e.g. `find_user_by_phone(phone)` returning only id and name). Not listed in the schema; propose in Phase 2.
+7a. (Phase 2) With B1 gone, friends are added only by phone search (B2). Is the Friends feature (B2-B4) still wanted, or do people only meet through groups? Group members can already see each other's payment details.
 
 Design:
-8. Figma's Home group cards use a chip "Waiting"; the rule is "Paid, waiting for confirmation". Which wording? The component currently uses the full wording, with a short variant available.
+8. ~~Chip wording~~: answered, see Decisions.
 9. What does a **group-level** status chip (Pending / Waiting / Confirmed on Home cards) mean? Not defined in the Feature List.
-10. Screens with no Figma frame (to be built in the same style): Verify email, Forgot password, First-time setup, Account settings, Edit payment method, Group settings (pause, regenerate, archive, leave), Change request approval, Edit history, QR scanner, Spending drill-down list.
+10. Screens with no Figma frame (to be built in the same style): Verify email, Forgot password, First-time setup, Account settings, Edit payment method, Group settings (pause, regenerate, archive, leave), Change request approval, Edit history, QR scanner (group QR only), Spending drill-down list.
 
 Later:
 11. (Phase 3) Join attempt rate limit numbers (attempts per minute/hour).

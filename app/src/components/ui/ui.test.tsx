@@ -12,7 +12,7 @@ import { Input } from './Input';
 
 describe('Chip', () => {
   it.each([
-    ['pending', 'Pending'],
+    ['pending', 'Waiting'],
     ['waiting', 'Paid, waiting for confirmation'],
     ['confirmed', 'Confirmed'],
     ['rejected', 'Rejected'],
