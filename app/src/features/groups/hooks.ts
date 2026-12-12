@@ -1,0 +1,94 @@
+import { useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getSupabase } from '@/lib/supabase';
+import {
+  createGroup,
+  fetchGroup,
+  fetchMyGroups,
+  joinGroup,
+  leaveGroup,
+  regenerateJoinCode,
+  setJoinEnabled,
+} from './api';
+
+export const groupKeys = {
+  all: ['groups'] as const,
+  mine: () => ['groups', 'mine'] as const,
+  one: (id: string) => ['groups', 'one', id] as const,
+};
+
+export function useMyGroups() {
+  return useQuery({ queryKey: groupKeys.mine(), queryFn: fetchMyGroups });
+}
+
+export function useGroup(id: string) {
+  return useQuery({ queryKey: groupKeys.one(id), queryFn: () => fetchGroup(id) });
+}
+
+function useInvalidateGroups() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: groupKeys.all });
+}
+
+export function useCreateGroup() {
+  const invalidate = useInvalidateGroups();
+  return useMutation({ mutationFn: createGroup, onSuccess: invalidate });
+}
+
+export function useJoinGroup() {
+  const invalidate = useInvalidateGroups();
+  return useMutation({ mutationFn: joinGroup, onSuccess: invalidate });
+}
+
+export function useSetJoinEnabled(groupId: string) {
+  const invalidate = useInvalidateGroups();
+  return useMutation({
+    mutationFn: (enabled: boolean) => setJoinEnabled(groupId, enabled),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRegenerateJoinCode(groupId: string) {
+  const invalidate = useInvalidateGroups();
+  return useMutation({ mutationFn: () => regenerateJoinCode(groupId), onSuccess: invalidate });
+}
+
+export function useLeaveGroup(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => leaveGroup(groupId),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: groupKeys.one(groupId) });
+      return qc.invalidateQueries({ queryKey: groupKeys.mine() });
+    },
+  });
+}
+
+/**
+ * Live updates (C5: "the group is notified whenever someone joins"): refetches the group when
+ * its members or code change. Realtime applies RLS, so only members receive these events.
+ * If Realtime is unavailable the screen still works; it just updates on the next refetch.
+ */
+export function useGroupLiveUpdates(groupId: string) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    const supabase = getSupabase();
+    const refresh = () => void qc.invalidateQueries({ queryKey: groupKeys.one(groupId) });
+    const channel = supabase
+      .channel(`group-${groupId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'group_members', filter: `group_id=eq.${groupId}` },
+        refresh,
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'groups', filter: `id=eq.${groupId}` },
+        refresh,
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [groupId, qc]);
+}
