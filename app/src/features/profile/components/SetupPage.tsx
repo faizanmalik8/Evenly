@@ -30,7 +30,8 @@ export default function SetupPage() {
         <p className="text-small font-semibold text-primary">One last step</p>
         <h1 className="text-display font-bold">Add your mobile number</h1>
         <p className="text-body text-muted">
-          Friends find you by your number. Only Pakistani mobile numbers work for now.
+          Members of your groups see it so they can reach you about payments. Only Pakistani mobile
+          numbers work for now.
         </p>
       </div>
       <form

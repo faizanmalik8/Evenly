@@ -26,6 +26,7 @@
 | 2026-12-12 | **Phase 1 defaults (approved):** bottom tabs show only Home and Profile until their phases add Friends, Spending, Inbox. Payment methods: title, account holder and number required; number at most 34 characters; JazzCash/Easypaisa number must be a Pakistani mobile; no bank name field (title covers it). First method becomes default; deleting the default makes the oldest remaining one default. "Already used by another account" shown for a taken phone. Phone can be changed in Account settings. First-time setup (phone) must be done before using the app. |
 | 2026-12-12 | **Migrations are applied by hand** in the Supabase dashboard SQL Editor (user's choice), not with `supabase db push`. Each phase gives the user its migration file to paste. `20261212120000_identity.sql` is applied. If the CLI is used later, first run `npx supabase migration repair --status applied <version>` for each hand-applied migration. Dashboard: Confirm email off; Site URL and redirect `http://localhost:5173/**` set. |
 | 2026-12-12 | **Phase 1 tested by the user on the hosted project: working.** |
+| 2026-12-12 | **Friends dropped for now (Phase 2 skipped).** B1-B4 are not built: no friend requests, friend list, `friendships` table, Friends tab or friend notifications. People connect only by joining the same group (group QR or ID). Consequences: payment methods and profiles are visible only to yourself and members of a shared group (RLS widened in Phase 3); creating a group (C1) is name only, with no "pick friends" step, and others join with the group QR/ID; the phone number is shown to group members (no longer "how friends find you"). Next phase is Phase 3 (Groups). |
 
 ## Known, accepted for now
 - PWA icons and favicon are simple placeholders (teal square with an "E"). Branding is not decided (TechStack section 11).
@@ -43,8 +44,8 @@ Identity and friends:
 4. ~~Phone at setup~~: answered, see Decisions.
 5. ~~Personal QR~~: answered, there is none (see Decisions).
 6. ~~Profile photo~~: answered, none (see Decisions).
-7. (Phase 2) Profile RLS hides strangers, so phone search (B2) needs a `security definer` RPC (e.g. `find_user_by_phone(phone)` returning only id and name). Not listed in the schema; propose in Phase 2.
-7a. (Phase 2) With B1 gone, friends are added only by phone search (B2). Is the Friends feature (B2-B4) still wanted, or do people only meet through groups? Group members can already see each other's payment details.
+7. ~~Friends / phone search~~: Friends dropped for now (see Decisions).
+7b. (Phase 3) With no friend list, should the creator also be able to add members by typing their phone number when creating a group, or do members only join by scanning the group QR / pasting the ID?
 
 Design:
 8. ~~Chip wording~~: answered, see Decisions.
