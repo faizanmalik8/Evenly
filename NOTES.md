@@ -24,6 +24,8 @@
 | 2026-12-12 | **No email verification for now (Phase 1).** Sign up goes straight into the app; next time the user logs in with email + password. Supabase dashboard: Auth -> Sign In / Providers -> Email -> "Confirm email" OFF. Password reset by email stays (A1). Turn verification on before beta if wanted. |
 | 2026-12-12 | **Sign up and log in:** password fields have a show/hide eye; sign up has a "Confirm password" field. Password at least 8 characters. |
 | 2026-12-12 | **Phase 1 defaults (approved):** bottom tabs show only Home and Profile until their phases add Friends, Spending, Inbox. Payment methods: title, account holder and number required; number at most 34 characters; JazzCash/Easypaisa number must be a Pakistani mobile; no bank name field (title covers it). First method becomes default; deleting the default makes the oldest remaining one default. "Already used by another account" shown for a taken phone. Phone can be changed in Account settings. First-time setup (phone) must be done before using the app. |
+| 2026-12-12 | **Migrations are applied by hand** in the Supabase dashboard SQL Editor (user's choice), not with `supabase db push`. Each phase gives the user its migration file to paste. `20261212120000_identity.sql` is applied. If the CLI is used later, first run `npx supabase migration repair --status applied <version>` for each hand-applied migration. Dashboard: Confirm email off; Site URL and redirect `http://localhost:5173/**` set. |
+| 2026-12-12 | **Phase 1 tested by the user on the hosted project: working.** |
 
 ## Known, accepted for now
 - PWA icons and favicon are simple placeholders (teal square with an "E"). Branding is not decided (TechStack section 11).
