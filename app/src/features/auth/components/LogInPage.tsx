@@ -54,12 +54,14 @@ export default function LogInPage() {
             error={errors.password?.message}
             {...register('password')}
           />
-          <Link
-            to="/forgot-password"
-            className="absolute -top-1 right-0 flex min-h-6 items-center text-label font-semibold text-primary"
-          >
-            Forgot password?
-          </Link>
+          <span className="absolute -top-1 right-0">
+            <Link
+              to="/forgot-password"
+              className="tap-target flex min-h-6 items-center text-label font-semibold text-primary"
+            >
+              Forgot password?
+            </Link>
+          </span>
         </div>
         {logIn.isError && <FormMessage>{describeAuthError(logIn.error)}</FormMessage>}
         <Button type="submit" fullWidth loading={logIn.isPending}>
