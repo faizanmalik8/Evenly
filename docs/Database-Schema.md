@@ -152,6 +152,7 @@ create table expense_payers (
   expense_id  uuid not null references expenses(id) on delete cascade,
   user_id     uuid not null references profiles(id),
   amount_paid integer not null check (amount_paid > 0),
+  position    integer not null,         -- order listed; breaks ties
   primary key (expense_id, user_id)
 );
 
@@ -160,6 +161,7 @@ create table expense_payers (
 create table expense_items (
   id         uuid primary key default gen_random_uuid(),
   expense_id uuid not null references expenses(id) on delete cascade,
+  position   integer not null,          -- order typed
   name       text not null,
   price      integer not null check (price > 0)
 );
@@ -172,13 +174,15 @@ create table expense_item_shares (
 );
 
 
--- each participant's final share of the expense
+-- each participant's final share of the expense (rounded once per person, see below)
 create table expense_shares (
-  expense_id    uuid not null references expenses(id) on delete cascade,
-  user_id       uuid not null references profiles(id),
-  item_amount   integer not null default 0,   -- their part of the subtotal
-  extras_amount integer not null default 0,   -- equal part of tax, service charge, tip
-  share_amount  integer generated always as (item_amount + extras_amount) stored,
+  expense_id        uuid not null references expenses(id) on delete cascade,
+  user_id           uuid not null references profiles(id),
+  position          integer not null,          -- participant order; breaks ties
+  custom_amount     integer check (custom_amount >= 0),  -- custom mode: typed amount
+  share_amount      integer not null default 0 check (share_amount >= 0),
+  exact_numerator   numeric not null default 0,          -- exact share before rounding
+  exact_denominator numeric not null default 1 check (exact_denominator > 0),
   primary key (expense_id, user_id)
 );
 
@@ -192,12 +196,13 @@ create table expense_debts (
   primary key (expense_id, debtor_id, creditor_id),
   check (debtor_id <> creditor_id)
 );
-How the three split modes fill expense_shares:
+Rounding (NOTES.md 2026-12-13, replaces the per-column rounding below): each participant's exact share = their part of the subtotal (by mode, below) + an equal part of tax, service charge and tip, kept as a fraction. People who owe (not funders) are rounded up. Funders who took part share what is left of the total by exact share (rounded down, leftover rupees to the funder who paid most), never below 0. If the rounded-up shares exceed the total, the funders receive the extra, so shares can add up to slightly more than the total (user decision, exception to rule H). Implemented by split_expense() and mirrored by app/src/lib/split.ts.
+How the three split modes give each person's part of the subtotal:
 Mode
 	item_amount
 	extras_amount
 	equal
-	subtotal divided equally, leftover rupees go to the funder
+	subtotal divided equally (exact fraction)
 	tax, service and tip divided equally
 	by_item
 	sum of the person’s portions of each item
@@ -361,19 +366,22 @@ Name
 	Creator pauses or resumes joining
 	leave_group(group_id)
 	Function (security definer)
-	Marks the member as left; a leaving creator hands the role to the longest-standing member. Zero-balance check added in Phase 5
+	Marks the member as left; a leaving creator hands the role to the longest-standing member. Refuses while the member's net with anyone in the group (from expense_debts) is not zero; Phase 5 subtracts confirmed payments
 	is_group_member(group_id), shares_group_with(user_id)
 	Functions (security definer)
 	Membership checks used by RLS policies
 	regenerate_join_code(group_id)
 	Function
 	Issues a new code and invalidates the old one
-	validate_expense(expense_id)
-	Function
-	Shares add up to the total, and payer amounts add up to the total
-	rebuild_expense_debts(expense_id)
-	Function
-	Recomputes expense_debts after shares or payers change
+	create_expense(payload jsonb)
+	Function (security definer)
+	The only way to add an expense: checks membership, whole rupees, payer amounts add up to the total, custom amounts or item prices add up to the subtotal, every participant is a current member, then calls split_expense
+	split_expense(expense_id)
+	Function (internal)
+	Works out each share with the rounding rule above and rebuilds expense_debts
+	add_category(name)
+	Function (security definer)
+	Creates a personal category (max 50) or returns the existing one with that name
 	log_expense_history()
 	Trigger
 	Writes expense_history on any change
@@ -425,7 +433,10 @@ Table
 	join_group only
 	expenses and related tables
 	Members of the group
-	Members, within the edit rules
+	Only through create_expense (edits and delete via change requests in Phase 4 part B)
+	categories
+	Built-in ones, your own, and any used in an expense in your groups
+	Only through add_category
 	payments
 	Payer, receiver
 	Payer creates; receiver confirms or rejects
@@ -450,6 +461,6 @@ Built-in categories (owner_id is null): Food, Groceries, Fuel, Travel, Hotel, Sh
 12. Open design points
 * Simplify. The preview needs no extra data. Recording an applied simplification is the hardest part of the ledger. ledger_adjustments is the proposed mechanism, so that when a simplified payment is confirmed, the original pair debts reduce correctly. Design and test this before building it.
 * Payment allocation. A payment must be spread across the expenses it covers (oldest first by default). This is what locks an expense, so it needs careful tests, including partial payments.
-* Rounding. Leftover rupees go to the funder (equal split) or the largest creditor (debts). Unit tests should cover odd totals and many participants.
+* Rounding. Decided 2026-12-13 (see section 5 and NOTES.md): people who owe round up, funders absorb the rest, leftover debt rupees go to the largest creditor. Covered by unit tests and a database-vs-app comparison on random bills.
 * Phone verification. phone_verified exists for later SMS or WhatsApp verification.
 * Smaller units. If paisa ever matters, change amounts to paisa stored in bigint. All logic stays the same.
