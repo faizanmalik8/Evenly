@@ -41,7 +41,9 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-  server: { port: 5173 },
+  // host: true also listens on your Wi-Fi address, so a phone on the same network can open the
+  // "Network" URL that npm run dev prints. Only devices on your local network can reach it.
+  server: { port: 5173, host: true },
   test: {
     environment: 'jsdom',
     globals: true,
