@@ -180,5 +180,13 @@ export function historyLine(
     }
     case 'change_cancelled':
       return { text: `${who} cancelled their ${what}`, details: [] };
+    case 'locked': {
+      const amount = typeof data.amount === 'number' ? data.amount : null;
+      const payer = data.payer_id ? name(str(data.payer_id)) : 'someone';
+      return {
+        text: `${who} confirmed a payment from ${payer}, so the bill is locked`,
+        details: amount ? [`${formatRs(amount)} of it counted against this bill`] : [],
+      };
+    }
   }
 }

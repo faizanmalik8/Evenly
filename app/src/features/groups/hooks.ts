@@ -90,7 +90,10 @@ export function useGroupLiveUpdates(groupId: string) {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'expenses', filter: `group_id=eq.${groupId}` },
-        () => void qc.invalidateQueries({ queryKey: ['expenses'] }),
+        () => {
+          void qc.invalidateQueries({ queryKey: ['expenses'] });
+          void qc.invalidateQueries({ queryKey: ['payments'] });
+        },
       )
       // Change requests and approvals (Phase 4 part B). RLS limits these to my groups' bills.
       .on(
@@ -102,6 +105,15 @@ export function useGroupLiveUpdates(groupId: string) {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'expense_change_approvals' },
         () => void qc.invalidateQueries({ queryKey: ['expenses'] }),
+      )
+      // Payments (Phase 5): balances, chips and bill locks change with them.
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'payments', filter: `group_id=eq.${groupId}` },
+        () => {
+          void qc.invalidateQueries({ queryKey: ['payments'] });
+          void qc.invalidateQueries({ queryKey: ['expenses'] });
+        },
       )
       .subscribe();
     return () => {

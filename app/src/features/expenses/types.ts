@@ -94,7 +94,8 @@ export type HistoryAction =
   | 'change_requested'
   | 'change_approved'
   | 'change_rejected'
-  | 'change_cancelled';
+  | 'change_cancelled'
+  | 'locked';
 
 export type HistoryEntry = {
   id: number;

@@ -1,6 +1,10 @@
 import { Link } from 'react-router-dom';
 import { AppHeader, Avatar, AvatarStack, EmptyState, Icon, QueryBoundary } from '@/components/ui';
+import { myLines, myStatus, type MyStatus } from '@/features/payments/balances';
+import { useMyOverview } from '@/features/payments/hooks';
+import type { PairBalance, Payment } from '@/features/payments/types';
 import { cn } from '@/lib/cn';
+import { formatRs } from '@/lib/money';
 import { useMyProfile, useUserId } from '@/features/profile/hooks';
 import emptyGroups from '@/assets/illustrations/empty-groups.svg';
 import { useMyGroups } from '../hooks';
@@ -25,14 +29,16 @@ function CreateJoinButtons({ stacked = false }: { stacked?: boolean }) {
 }
 
 /**
- * Figma "Home". Phase 3 shows the greeting, Create/Join and your groups (name and members).
- * The owe/owed cards, the confirmation banner, totals, status chips and amounts arrive with
- * expenses and payments (Phases 4-5).
+ * Figma "Home": greeting, what you owe and are owed overall (E7), payments waiting for your
+ * answer, Create/Join, and your groups with your own status in each (NOTES 2026-12-13).
  */
 export default function HomePage() {
   const userId = useUserId();
   const profile = useMyProfile(userId);
   const groups = useMyGroups();
+  const overview = useMyOverview();
+  const pairs = overview.balances.data ?? [];
+  const waiting = overview.waiting.data ?? [];
   const name = profile.data?.full_name ?? '';
 
   return (
@@ -65,6 +71,7 @@ export default function HomePage() {
         >
           {(list) => (
             <>
+              <Summary pairs={pairs} waiting={waiting} me={userId} groups={list} />
               <CreateJoinButtons />
               <section aria-labelledby="your-groups" className="flex flex-col gap-3">
                 <h2 id="your-groups" className="text-heading font-semibold">
@@ -73,7 +80,18 @@ export default function HomePage() {
                 <ul className="flex flex-col gap-3">
                   {list.map((g) => (
                     <li key={g.id}>
-                      <GroupCard group={g} />
+                      <GroupCard
+                        group={g}
+                        status={
+                          overview.balances.data && overview.waiting.data
+                            ? myStatus(
+                                pairs.filter((p) => p.group_id === g.id),
+                                waiting.filter((p) => p.group_id === g.id),
+                                userId,
+                              )
+                            : null
+                        }
+                      />
                     </li>
                   ))}
                 </ul>
@@ -86,7 +104,72 @@ export default function HomePage() {
   );
 }
 
-function GroupCard({ group }: { group: Group }) {
+function Summary({
+  pairs,
+  waiting,
+  me,
+  groups,
+}: {
+  pairs: PairBalance[];
+  waiting: Payment[];
+  me: string;
+  groups: Group[];
+}) {
+  // the same person in two groups is two separate debts, so add per group
+  const byGroup = (pick: 'owe' | 'owed') =>
+    groups.reduce((sum, g) => {
+      const lines = myLines(
+        pairs.filter((p) => p.group_id === g.id),
+        me,
+      )[pick];
+      return sum + lines.reduce((s, l) => s + l.amount, 0);
+    }, 0);
+  const toAnswer = waiting.filter((p) => p.receiver_id === me);
+  const firstGroup = toAnswer[0]?.group_id;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-card border border-line bg-card p-4 shadow-card">
+          <p className="text-small text-muted">You owe</p>
+          <p className="text-title font-bold text-owe tabular-nums">{formatRs(byGroup('owe'))}</p>
+        </div>
+        <div className="rounded-card border border-line bg-card p-4 shadow-card">
+          <p className="text-small text-muted">You are owed</p>
+          <p className="text-title font-bold text-owed tabular-nums">{formatRs(byGroup('owed'))}</p>
+        </div>
+      </div>
+      {toAnswer.length > 0 && firstGroup && (
+        <Link
+          to={`/groups/${firstGroup}?tab=balances`}
+          className="flex items-center justify-between gap-3 rounded-card border border-waiting/30 bg-waiting-bg px-4 py-3 text-waiting"
+        >
+          <span className="text-body font-semibold">
+            {toAnswer.length === 1
+              ? '1 payment is waiting for you to confirm'
+              : `${toAnswer.length} payments are waiting for you to confirm`}
+          </span>
+          <Icon name="chevronRight" size={20} />
+        </Link>
+      )}
+    </>
+  );
+}
+
+const STATUS_LOOK: Record<MyStatus['kind'], string> = {
+  owe: 'bg-pending-bg text-pending',
+  waiting: 'bg-waiting-bg text-waiting',
+  owed: 'bg-confirmed-bg text-confirmed',
+  settled: 'bg-track text-muted',
+};
+
+function statusWord(s: MyStatus) {
+  if (s.kind === 'owe') return `You owe ${formatRs(s.amount)}`;
+  if (s.kind === 'owed') return `Owed ${formatRs(s.amount)}`;
+  if (s.kind === 'waiting') return 'Waiting';
+  return 'Settled';
+}
+
+function GroupCard({ group, status }: { group: Group; status: MyStatus | null }) {
   const count = group.members.length;
   return (
     <Link
@@ -95,11 +178,29 @@ function GroupCard({ group }: { group: Group }) {
     >
       <div className="flex items-start justify-between gap-3">
         <p className="min-w-0 truncate text-heading font-semibold">{group.name}</p>
-        {!group.join_enabled && (
-          <span className="shrink-0 rounded-full bg-track px-2 py-0.5 text-caption font-semibold text-muted">
-            Joining paused
-          </span>
-        )}
+        <div className="flex shrink-0 flex-wrap justify-end gap-1">
+          {group.status === 'archived' ? (
+            <span className="rounded-full bg-track px-2 py-0.5 text-caption font-semibold text-muted">
+              Archived
+            </span>
+          ) : (
+            !group.join_enabled && (
+              <span className="rounded-full bg-track px-2 py-0.5 text-caption font-semibold text-muted">
+                Joining paused
+              </span>
+            )
+          )}
+          {status && (
+            <span
+              className={cn(
+                'rounded-full px-3 py-1 text-label font-semibold whitespace-nowrap',
+                STATUS_LOOK[status.kind],
+              )}
+            >
+              {statusWord(status)}
+            </span>
+          )}
+        </div>
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
         <AvatarStack

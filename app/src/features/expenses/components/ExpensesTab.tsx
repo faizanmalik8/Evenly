@@ -4,18 +4,20 @@ import type { Group } from '@/features/groups/types';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/dates';
 import { formatRs } from '@/lib/money';
+import { totalPending } from '@/features/payments/balances';
+import { useGroupBalances } from '@/features/payments/hooks';
 import { useGroupExpenses } from '../hooks';
 import type { Expense } from '../types';
 import { myPosition, nameIn } from '../people';
 import { CategoryIcon } from './parts';
 
 /**
- * Figma "Group — Expenses": total card, expense cards and the Add expense button.
- * Total pending and the status chips (Pending / Waiting / Confirmed) arrive with payments in
- * Phase 5.
+ * Figma "Group — Expenses": total card (with Total pending, E7), expense cards and the Add
+ * expense button. A lock icon marks bills that a confirmed payment covers (D10).
  */
 export function ExpensesTab({ group, me }: { group: Group; me: string | undefined }) {
   const expenses = useGroupExpenses(group.id);
+  const balances = useGroupBalances(group.id);
   const canAdd = group.status === 'active';
 
   return (
@@ -43,8 +45,10 @@ export function ExpensesTab({ group, me }: { group: Group; me: string | undefine
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-small text-muted">Bills</p>
-                <p className="text-title font-bold">{list.length}</p>
+                <p className="text-small text-muted">Total pending</p>
+                <p className="text-title font-bold text-owe">
+                  {balances.data ? formatRs(totalPending(balances.data)) : '…'}
+                </p>
               </div>
             </Card>
             <ul className="flex flex-col gap-3">

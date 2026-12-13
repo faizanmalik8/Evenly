@@ -1,5 +1,5 @@
 import { useParams } from 'react-router-dom';
-import { AppHeader, Card, EmptyState, QueryBoundary } from '@/components/ui';
+import { AppHeader, Card, EmptyState, Icon, QueryBoundary } from '@/components/ui';
 import { useGroup } from '@/features/groups/hooks';
 import type { Group } from '@/features/groups/types';
 import { useUserId } from '@/features/profile/hooks';
@@ -16,7 +16,7 @@ import { CategoryIcon, ListCard } from './parts';
 
 /**
  * Figma "Expense detail": header card with the bill breakdown, participants and their shares.
- * Change requests and history (Phase 4 part B) below; payment status chips arrive in Phase 5.
+ * Change requests and history (Phase 4 part B) below. A locked bill (D10) says why it can't change.
  */
 export default function ExpenseDetailPage() {
   const { id: groupId = '', expenseId = '' } = useParams();
@@ -221,6 +221,13 @@ function Detail({
           </ListCard>
         )}
       </section>
+      {e.status === 'locked' && (
+        <p className="flex items-start gap-2 rounded-control bg-track px-4 py-3 text-small text-muted">
+          <Icon name="lock" className="mt-0.5 shrink-0" />
+          Locked: a confirmed payment counts against this bill, so it can no longer be changed or
+          deleted.
+        </p>
+      )}
       <ExpenseChangeSection group={group} expense={e} me={me} />
       <ExpenseHistory group={group} expense={e} me={me} />
     </>

@@ -24,6 +24,7 @@ const GroupPage = lazy(() => import('@/features/groups/components/GroupPage'));
 const AddExpensePage = lazy(() => import('@/features/expenses/components/AddExpensePage'));
 const ExpenseDetailPage = lazy(() => import('@/features/expenses/components/ExpenseDetailPage'));
 const EditExpensePage = lazy(() => import('@/features/expenses/components/EditExpensePage'));
+const PayPage = lazy(() => import('@/features/payments/components/PayPage'));
 const ProfilePage = lazy(() => import('@/features/profile/components/ProfilePage'));
 const AccountSettingsPage = lazy(() => import('@/features/profile/components/AccountSettingsPage'));
 const ChangePasswordPage = lazy(() => import('@/features/profile/components/ChangePasswordPage'));
@@ -87,6 +88,7 @@ const appRoutes: RouteObject[] = envResult.ok
               { path: '/groups/:id/expenses/new', element: <AddExpensePage /> },
               { path: '/groups/:id/expenses/:expenseId', element: <ExpenseDetailPage /> },
               { path: '/groups/:id/expenses/:expenseId/edit', element: <EditExpensePage /> },
+              { path: '/groups/:id/pay/:userId', element: <PayPage /> },
               // /join/:code is what the group QR link opens
               { path: '/join', element: <JoinGroupPage /> },
               { path: '/join/:code', element: <JoinGroupPage /> },

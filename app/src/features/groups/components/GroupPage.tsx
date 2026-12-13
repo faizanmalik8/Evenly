@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ExpensesTab } from '@/features/expenses/components/ExpensesTab';
+import { ArchiveGroupSheet } from '@/features/payments/components/ArchiveGroupSheet';
+import { BalancesTab } from '@/features/payments/components/BalancesTab';
 import { cn } from '@/lib/cn';
 import {
   AppHeader,
@@ -29,17 +31,18 @@ import { GroupNotFound } from './GroupReadyPage';
 import { ShareGroupButton } from './ShareGroupButton';
 
 /**
- * Figma "Group — Expenses" and "Group — Members". The Balances tab and each member's balance
- * arrive in Phase 5. Updates live when someone joins, leaves or adds an expense.
+ * Figma "Group — Expenses", "Balances" and "Members". Updates live when someone joins, leaves,
+ * adds an expense or records a payment.
  */
 export default function GroupPage() {
   const { id = '' } = useParams();
   const group = useGroup(id);
   useGroupLiveUpdates(id);
   const goBack = useGoBack('/');
-  const [sheet, setSheet] = useState<'code' | 'leave' | null>(null);
+  const [sheet, setSheet] = useState<'code' | 'leave' | 'archive' | null>(null);
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'members' ? 'members' : 'expenses';
+  const tabParam = params.get('tab');
+  const tab = tabParam === 'members' || tabParam === 'balances' ? tabParam : 'expenses';
   const me = useUserId();
 
   return (
@@ -64,7 +67,13 @@ export default function GroupPage() {
           {(g) =>
             g ? (
               <>
-                {!g.join_enabled && (
+                {g.status === 'archived' && (
+                  <p className="rounded-control bg-track px-4 py-3 text-small text-muted">
+                    This group is archived. Everything stays readable, but nothing new can be added
+                    and the group code no longer works.
+                  </p>
+                )}
+                {g.status === 'active' && !g.join_enabled && (
                   <p className="rounded-control bg-track px-4 py-3 text-small text-muted">
                     Joining is paused. New people can't join until the creator turns it back on.
                   </p>
@@ -72,28 +81,34 @@ export default function GroupPage() {
                 <div
                   role="tablist"
                   aria-label="Group sections"
-                  className="grid grid-cols-2 gap-1 rounded-control bg-track p-1"
+                  className="grid grid-cols-3 gap-1 rounded-control bg-track p-1"
                 >
-                  {(['expenses', 'members'] as const).map((t) => (
+                  {(['expenses', 'balances', 'members'] as const).map((t) => (
                     <button
                       key={t}
                       type="button"
                       role="tab"
                       aria-selected={tab === t}
                       onClick={() =>
-                        setParams(t === 'members' ? { tab: t } : {}, { replace: true })
+                        setParams(t === 'expenses' ? {} : { tab: t }, { replace: true })
                       }
                       className={cn(
                         'min-h-11 rounded-[10px] text-small font-medium',
                         tab === t ? 'bg-card text-primary shadow-card' : 'text-muted',
                       )}
                     >
-                      {t === 'expenses' ? 'Expenses' : `Members (${g.members.length})`}
+                      {t === 'expenses'
+                        ? 'Expenses'
+                        : t === 'balances'
+                          ? 'Balances'
+                          : `Members (${g.members.length})`}
                     </button>
                   ))}
                 </div>
                 {tab === 'expenses' ? (
                   <ExpensesTab group={g} me={me} />
+                ) : tab === 'balances' ? (
+                  <BalancesTab group={g} me={me} />
                 ) : (
                   <>
                     <MembersList group={g} />
@@ -105,6 +120,12 @@ export default function GroupPage() {
                     >
                       Group code &amp; invite
                     </Button>
+                    {g.status === 'active' &&
+                      g.members.some((m) => m.user_id === me && m.role === 'creator') && (
+                        <Button fullWidth variant="secondary" onClick={() => setSheet('archive')}>
+                          Archive group
+                        </Button>
+                      )}
                     <button
                       type="button"
                       onClick={() => setSheet('leave')}
@@ -115,6 +136,11 @@ export default function GroupPage() {
                   </>
                 )}
                 <GroupCodeSheet group={g} open={sheet === 'code'} onClose={() => setSheet(null)} />
+                <ArchiveGroupSheet
+                  group={g}
+                  open={sheet === 'archive'}
+                  onClose={() => setSheet(null)}
+                />
                 <LeaveGroupSheet
                   group={g}
                   open={sheet === 'leave'}

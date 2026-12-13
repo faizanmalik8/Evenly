@@ -143,6 +143,16 @@ describe('historyLine', () => {
         category,
       ).text,
     ).toBe('Sara cancelled their change');
+    expect(
+      historyLine(
+        entry({ action: 'locked', new_data: { payer_id: 'sara', amount: 1200 } }),
+        name,
+        category,
+      ),
+    ).toEqual({
+      text: 'Ali confirmed a payment from Sara, so the bill is locked',
+      details: ['Rs 1,200 of it counted against this bill'],
+    });
   });
 
   it('lists the changes of an edit and of a request', () => {
