@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ExpensesTab } from '@/features/expenses/components/ExpensesTab';
+import { cn } from '@/lib/cn';
 import {
   AppHeader,
   Avatar,
@@ -27,8 +29,8 @@ import { GroupNotFound } from './GroupReadyPage';
 import { ShareGroupButton } from './ShareGroupButton';
 
 /**
- * Figma "Group — Members". Phase 3 shows the members list; the Expenses and Balances tabs and
- * each member's balance arrive in Phases 4-5. Updates live when someone joins or leaves.
+ * Figma "Group — Expenses" and "Group — Members". The Balances tab and each member's balance
+ * arrive in Phase 5. Updates live when someone joins, leaves or adds an expense.
  */
 export default function GroupPage() {
   const { id = '' } = useParams();
@@ -36,6 +38,9 @@ export default function GroupPage() {
   useGroupLiveUpdates(id);
   const goBack = useGoBack('/');
   const [sheet, setSheet] = useState<'code' | 'leave' | null>(null);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'members' ? 'members' : 'expenses';
+  const me = useUserId();
 
   return (
     <>
@@ -50,7 +55,7 @@ export default function GroupPage() {
           ) : undefined
         }
       />
-      <main className="flex flex-col gap-4 px-4 pb-8">
+      <main className="flex min-h-[calc(100dvh-80px)] flex-col gap-4 px-4 pb-8">
         <QueryBoundary
           query={group}
           loadingLabel="Loading the group…"
@@ -64,22 +69,51 @@ export default function GroupPage() {
                     Joining is paused. New people can't join until the creator turns it back on.
                   </p>
                 )}
-                <MembersList group={g} />
-                <Button
-                  fullWidth
-                  variant="secondary"
-                  icon="qrCode"
-                  onClick={() => setSheet('code')}
+                <div
+                  role="tablist"
+                  aria-label="Group sections"
+                  className="grid grid-cols-2 gap-1 rounded-control bg-track p-1"
                 >
-                  Group code &amp; invite
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setSheet('leave')}
-                  className="mx-auto mt-4 min-h-12 px-6 text-body font-semibold text-rejected"
-                >
-                  Leave group
-                </button>
+                  {(['expenses', 'members'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === t}
+                      onClick={() =>
+                        setParams(t === 'members' ? { tab: t } : {}, { replace: true })
+                      }
+                      className={cn(
+                        'min-h-11 rounded-[10px] text-small font-medium',
+                        tab === t ? 'bg-card text-primary shadow-card' : 'text-muted',
+                      )}
+                    >
+                      {t === 'expenses' ? 'Expenses' : `Members (${g.members.length})`}
+                    </button>
+                  ))}
+                </div>
+                {tab === 'expenses' ? (
+                  <ExpensesTab group={g} me={me} />
+                ) : (
+                  <>
+                    <MembersList group={g} />
+                    <Button
+                      fullWidth
+                      variant="secondary"
+                      icon="qrCode"
+                      onClick={() => setSheet('code')}
+                    >
+                      Group code &amp; invite
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => setSheet('leave')}
+                      className="mx-auto mt-4 min-h-12 px-6 text-body font-semibold text-rejected"
+                    >
+                      Leave group
+                    </button>
+                  </>
+                )}
                 <GroupCodeSheet group={g} open={sheet === 'code'} onClose={() => setSheet(null)} />
                 <LeaveGroupSheet
                   group={g}
@@ -240,8 +274,8 @@ function LeaveGroupSheet({
       title={`Leave ${group.name}?`}
       description={
         heir
-          ? `You'll stop seeing this group. ${heir} becomes the group creator. You can join again later with the group code.`
-          : "You'll stop seeing this group. You can join again later with the group code."
+          ? `You'll stop seeing this group. ${heir} becomes the group creator. You can leave only when you owe nobody and nobody owes you here. You can join again later with the group code.`
+          : "You'll stop seeing this group. You can leave only when you owe nobody and nobody owes you here. You can join again later with the group code."
       }
     >
       {leave.isError && <FormMessage>{describeError(leave.error)}</FormMessage>}

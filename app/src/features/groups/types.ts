@@ -20,6 +20,8 @@ export type Group = {
   created_at: string;
   /** Active members only, oldest first. */
   members: GroupMember[];
+  /** Everyone who has ever been in the group, including people who left (for names on old bills). */
+  everyone: GroupMember[];
 };
 
 /** What join_group(code) answers. */

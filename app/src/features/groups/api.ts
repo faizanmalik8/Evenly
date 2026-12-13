@@ -5,14 +5,14 @@ import type { Group, GroupMember, JoinStatus } from './types';
 const GROUP_SELECT = `id, name, created_by, join_code, join_enabled, status, created_at,
   group_members ( user_id, role, status, joined_at, profile:profiles ( full_name, phone ) )`;
 
-type GroupRow = Omit<Group, 'members'> & { group_members: GroupMember[] };
+type GroupRow = Omit<Group, 'members' | 'everyone'> & { group_members: GroupMember[] };
 
 function toGroup(row: GroupRow): Group {
   const { group_members, ...rest } = row;
   const members = group_members
     .filter((m) => m.status === 'active')
     .sort((a, b) => a.joined_at.localeCompare(b.joined_at));
-  return { ...rest, members };
+  return { ...rest, members, everyone: group_members };
 }
 
 /** PostgREST says the table or function is missing: the migration has not been applied yet. */
