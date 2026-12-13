@@ -17,9 +17,11 @@ import { formatDateTime } from '@/lib/dates';
 import { formatRs } from '@/lib/money';
 import { describeError } from '@/lib/queryClient';
 import { memberNets, memberStatus, myLines, waitingTo } from '../balances';
+import { currentPaymentCount } from '../simplify';
 import { useCancelPayment, useGroupBalances, useGroupPayments, useRespondPayment } from '../hooks';
 import type { PairBalance, Payment } from '../types';
 import { PaymentChip, PersonAvatar } from './parts';
+import { SimplifySheet } from './SimplifySheet';
 
 /**
  * Group "Balances" tab (C7, E1, E4, E5, E7): what I owe with a Pay button, payments waiting for
@@ -64,6 +66,8 @@ function Balances({
   const toAnswer = payments.filter((p) => p.status === 'pending' && p.receiver_id === me);
   const nets = memberNets(pairs);
   const active = group.status === 'active';
+  const [simplifying, setSimplifying] = useState(false);
+  const openPairs = currentPaymentCount(pairs);
 
   if (pairs.every((p) => p.a_owes_b === 0) && payments.length === 0) {
     return (
@@ -77,6 +81,20 @@ function Balances({
 
   return (
     <div className="flex flex-col gap-5">
+      {openPairs >= 2 && (
+        <Button fullWidth variant="secondary" onClick={() => setSimplifying(true)}>
+          Simplify: see the fewest payments
+        </Button>
+      )}
+      {simplifying && (
+        <SimplifySheet
+          open
+          onClose={() => setSimplifying(false)}
+          pairs={pairs}
+          name={name}
+          me={me}
+        />
+      )}
       {toAnswer.length > 0 && (
         <section aria-labelledby="answer-heading" className="flex flex-col gap-2">
           <h2 id="answer-heading" className="text-heading font-semibold">

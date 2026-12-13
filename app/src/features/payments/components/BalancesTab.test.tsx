@@ -113,4 +113,21 @@ describe('Balances tab', () => {
     expect(screen.getByText('Payment accepted')).toBeInTheDocument();
     expect(screen.getByText('Reason: Wrong amount')).toBeInTheDocument();
   });
+
+  it('Simplify shows a preview of the fewest payments', async () => {
+    // sara owes ali 2,000 and ali owes zaid 2,000 (ali < sara < zaid)
+    pairs = [
+      { group_id: 'g1', user_a: 'ali', user_b: 'sara', a_owes_b: -2000 },
+      { group_id: 'g1', user_a: 'ali', user_b: 'zaid', a_owes_b: 2000 },
+    ];
+    renderAs('sara');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Simplify: see the fewest payments' }),
+    );
+    const sheet = screen.getByRole('dialog', { name: 'Simplify payments' });
+    expect(within(sheet).getByText(/2 payments settle the group today/)).toBeInTheDocument();
+    expect(within(sheet).getByText('Rs 2,000')).toBeInTheDocument();
+    expect(within(sheet).getByText(/You/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/preview only/)).toBeInTheDocument();
+  });
 });

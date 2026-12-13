@@ -394,9 +394,9 @@ Name
 	pair_owed(group_id, debtor, creditor), method_label(method, owner)
 	Functions (internal)
 	Signed amount one person owes another in a group; text copy of a saved account
-	simplified_transfers(group_id)
-	Function (Phase 5 part B)
-	Returns the fewest payments (from, to, amount) that settle the group; used for the preview
+	(Simplify preview)
+	Not a database function
+	Computed in the app from pair_balances (app/src/features/payments/simplify.ts): the preview needs no extra data and records nothing
 	archive_group(group_id)
 	Function (security definer)
 	The creator archives a group when every balance is zero and nothing waits; joining stops
