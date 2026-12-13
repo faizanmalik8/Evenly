@@ -1,8 +1,16 @@
 import { ApiError, unwrap } from '@/lib/apiError';
 import { getSupabase } from '@/lib/supabase';
-import type { Category, Expense, ExpenseItem, NewExpense } from './types';
+import type {
+  Category,
+  ChangeRequest,
+  Expense,
+  ExpenseItem,
+  ExpenseSnapshot,
+  HistoryEntry,
+  NewExpense,
+} from './types';
 
-const LIST_SELECT = `id, group_id, title, expense_date, created_at, created_by, split, subtotal,
+const LIST_SELECT = `id, group_id, title, category_id, expense_date, created_at, created_by, split, subtotal,
   tax_amount, service_charge, tip_amount, total_amount, status,
   category:categories ( name, icon ),
   payers:expense_payers ( user_id, amount_paid, position ),
@@ -105,4 +113,81 @@ export async function createExpense(expense: NewExpense): Promise<string> {
   } catch (e) {
     return explainMissing(e);
   }
+}
+
+/** The change waiting for approval on a bill, if any. */
+export async function fetchPendingChange(expenseId: string): Promise<ChangeRequest | null> {
+  try {
+    const data = unwrap(
+      await getSupabase()
+        .from('expense_change_requests')
+        .select(
+          'id, expense_id, requested_by, kind, proposed, status, created_at, approvals:expense_change_approvals ( funder_id, decision, reason, decided_at )',
+        )
+        .eq('expense_id', expenseId)
+        .eq('status', 'pending')
+        .maybeSingle(),
+    );
+    return (data as ChangeRequest | null) ?? null;
+  } catch (e) {
+    return explainMissing(e);
+  }
+}
+
+/** Everything that happened to a bill, newest first. */
+export async function fetchExpenseHistory(expenseId: string): Promise<HistoryEntry[]> {
+  try {
+    const data = unwrap(
+      await getSupabase()
+        .from('expense_history')
+        .select('id, changed_by, action, old_data, new_data, created_at')
+        .eq('expense_id', expenseId)
+        .order('id', { ascending: false }),
+    );
+    return data as HistoryEntry[];
+  } catch (e) {
+    return explainMissing(e);
+  }
+}
+
+export type ChangeResult = { status: 'applied' | 'requested'; requestId: string | null };
+
+/** Edit or delete: applied at once for a sole funder, otherwise sent to the funders. */
+export async function changeExpense(
+  expenseId: string,
+  kind: 'edit' | 'delete',
+  proposed?: ExpenseSnapshot,
+): Promise<ChangeResult> {
+  try {
+    const rows = unwrap(
+      await getSupabase().rpc('change_expense', {
+        p_expense: expenseId,
+        p_kind: kind,
+        p_proposed: proposed ?? {},
+      }),
+    ) as { status: ChangeResult['status']; request_id: string | null }[];
+    const row = rows[0];
+    if (!row) throw new ApiError('No answer from the server. Please try again.');
+    return { status: row.status, requestId: row.request_id };
+  } catch (e) {
+    return explainMissing(e);
+  }
+}
+
+export async function decideChange(
+  requestId: string,
+  approve: boolean,
+  reason?: string,
+): Promise<'rejected' | 'approved' | 'applied'> {
+  return unwrap(
+    await getSupabase().rpc('decide_expense_change', {
+      p_request: requestId,
+      p_approve: approve,
+      p_reason: reason ?? null,
+    }),
+  ) as 'rejected' | 'approved' | 'applied';
+}
+
+export async function cancelChange(requestId: string): Promise<void> {
+  unwrap(await getSupabase().rpc('cancel_expense_change', { p_request: requestId }));
 }

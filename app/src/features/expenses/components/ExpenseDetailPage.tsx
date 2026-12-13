@@ -11,11 +11,12 @@ import { useGoBack } from '@/lib/useGoBack';
 import { useExpense } from '../hooks';
 import type { Expense, ExpenseShare } from '../types';
 import { fullName, nameIn } from '../people';
+import { ExpenseChangeSection, ExpenseHistory } from './ExpenseChanges';
 import { CategoryIcon, ListCard } from './parts';
 
 /**
  * Figma "Expense detail": header card with the bill breakdown, participants and their shares.
- * Payment status chips arrive in Phase 5; history and change requests in Phase 4 part B.
+ * Change requests and history (Phase 4 part B) below; payment status chips arrive in Phase 5.
  */
 export default function ExpenseDetailPage() {
   const { id: groupId = '', expenseId = '' } = useParams();
@@ -220,6 +221,8 @@ function Detail({
           </ListCard>
         )}
       </section>
+      <ExpenseChangeSection group={group} expense={e} me={me} />
+      <ExpenseHistory group={group} expense={e} me={me} />
     </>
   );
 }

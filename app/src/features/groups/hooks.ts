@@ -92,6 +92,17 @@ export function useGroupLiveUpdates(groupId: string) {
         { event: '*', schema: 'public', table: 'expenses', filter: `group_id=eq.${groupId}` },
         () => void qc.invalidateQueries({ queryKey: ['expenses'] }),
       )
+      // Change requests and approvals (Phase 4 part B). RLS limits these to my groups' bills.
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'expense_change_requests' },
+        () => void qc.invalidateQueries({ queryKey: ['expenses'] }),
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'expense_change_approvals' },
+        () => void qc.invalidateQueries({ queryKey: ['expenses'] }),
+      )
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);

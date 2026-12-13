@@ -2,16 +2,24 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { groupKeys } from '@/features/groups/hooks';
 import {
   addCategory,
+  cancelChange,
+  changeExpense,
   createExpense,
+  decideChange,
   fetchExpense,
+  fetchExpenseHistory,
   fetchGroupExpenses,
   fetchMyCategories,
+  fetchPendingChange,
 } from './api';
+import type { ExpenseSnapshot } from './types';
 
 export const expenseKeys = {
   all: ['expenses'] as const,
   group: (groupId: string) => ['expenses', 'group', groupId] as const,
   one: (id: string) => ['expenses', 'one', id] as const,
+  pending: (id: string) => ['expenses', 'pending', id] as const,
+  history: (id: string) => ['expenses', 'history', id] as const,
   categories: (userId: string) => ['categories', userId] as const,
 };
 
@@ -53,4 +61,58 @@ export function useCreateExpense(groupId: string) {
         qc.invalidateQueries({ queryKey: groupKeys.all }),
       ]),
   });
+}
+
+export function usePendingChange(expenseId: string) {
+  return useQuery({
+    queryKey: expenseKeys.pending(expenseId),
+    queryFn: () => fetchPendingChange(expenseId),
+  });
+}
+
+export function useExpenseHistory(expenseId: string) {
+  return useQuery({
+    queryKey: expenseKeys.history(expenseId),
+    queryFn: () => fetchExpenseHistory(expenseId),
+  });
+}
+
+/** Everything about bills (lists, detail, requests, history) is under ['expenses']. */
+function useRefreshExpenses() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: expenseKeys.all }),
+      qc.invalidateQueries({ queryKey: groupKeys.all }),
+    ]);
+}
+
+export function useChangeExpense(expenseId: string) {
+  const refresh = useRefreshExpenses();
+  return useMutation({
+    mutationFn: ({ kind, proposed }: { kind: 'edit' | 'delete'; proposed?: ExpenseSnapshot }) =>
+      changeExpense(expenseId, kind, proposed),
+    onSuccess: refresh,
+  });
+}
+
+export function useDecideChange() {
+  const refresh = useRefreshExpenses();
+  return useMutation({
+    mutationFn: ({
+      requestId,
+      approve,
+      reason,
+    }: {
+      requestId: string;
+      approve: boolean;
+      reason?: string;
+    }) => decideChange(requestId, approve, reason),
+    onSuccess: refresh,
+  });
+}
+
+export function useCancelChange() {
+  const refresh = useRefreshExpenses();
+  return useMutation({ mutationFn: cancelChange, onSuccess: refresh });
 }

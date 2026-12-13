@@ -35,6 +35,7 @@ export type Expense = {
   tip_amount: number;
   total_amount: number;
   status: 'open' | 'locked' | 'deleted';
+  category_id: string | null;
   category: Pick<Category, 'name' | 'icon'> | null;
   payers: ExpensePayer[];
   shares: ExpenseShare[];
@@ -58,4 +59,48 @@ export type NewExpense = {
   payers: { user_id: string; amount: number }[];
   items?: { name: string; price: number; sharers: string[] }[];
   custom?: Record<string, number>;
+};
+
+/** A bill as stored in history and change requests (create_expense input without group_id). */
+export type ExpenseSnapshot = Omit<NewExpense, 'group_id' | 'items' | 'custom'> & {
+  items?: { name: string; price: number; sharers: string[] }[] | null;
+  custom?: Record<string, number> | null;
+};
+
+export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'outdated';
+
+export type ChangeApproval = {
+  funder_id: string;
+  decision: 'pending' | 'approved' | 'rejected';
+  reason: string | null;
+  decided_at: string | null;
+};
+
+export type ChangeRequest = {
+  id: string;
+  expense_id: string;
+  requested_by: string;
+  kind: 'edit' | 'delete';
+  proposed: ExpenseSnapshot | Record<string, never>;
+  status: RequestStatus;
+  created_at: string;
+  approvals: ChangeApproval[];
+};
+
+export type HistoryAction =
+  | 'created'
+  | 'edited'
+  | 'deleted'
+  | 'change_requested'
+  | 'change_approved'
+  | 'change_rejected'
+  | 'change_cancelled';
+
+export type HistoryEntry = {
+  id: number;
+  changed_by: string;
+  action: HistoryAction;
+  old_data: ExpenseSnapshot | null;
+  new_data: (ExpenseSnapshot & Record<string, unknown>) | Record<string, unknown> | null;
+  created_at: string;
 };

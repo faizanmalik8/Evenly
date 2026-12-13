@@ -69,24 +69,72 @@ export default function AddExpensePage() {
       loadingLabel="Loading the group…"
       errorTitle="Couldn't load the group"
     >
-      {(g) => (g && me ? <Wizard group={g} me={me} /> : <GroupNotFound />)}
+      {(g) => (g && me ? <AddWizard group={g} me={me} /> : <GroupNotFound />)}
     </QueryBoundary>
   );
 }
 
-function Wizard({ group, me }: { group: Group; me: string }) {
+function AddWizard({ group, me }: { group: Group; me: string }) {
   const navigate = useNavigate();
-  const goBack = useGoBack(`/groups/${group.id}`);
   const create = useCreateExpense(group.id);
+  return (
+    <ExpenseWizard
+      group={group}
+      me={me}
+      saveLabel="Save expense"
+      cancelLabel="Cancel adding expense"
+      saving={create.isPending}
+      saveError={create.isError ? create.error : null}
+      onDraftChange={create.reset}
+      onSave={(draft) =>
+        create.mutate(toNewExpense(draft, group.id), {
+          onSuccess: () => void navigate(`/groups/${group.id}`, { replace: true }),
+        })
+      }
+    />
+  );
+}
+
+type WizardProps = {
+  group: Group;
+  me: string;
+  /** Start from an existing bill (editing). */
+  initial?: Draft;
+  saveLabel: string;
+  cancelLabel: string;
+  saving: boolean;
+  saveError: unknown;
+  onSave: (draft: Draft) => void;
+  onDraftChange: () => void;
+  /** Shown above the Save button on the review step. */
+  saveNote?: ReactNode;
+};
+
+/** The six Add expense steps, also used to edit a bill. */
+export function ExpenseWizard({
+  group,
+  me,
+  initial,
+  saveLabel,
+  cancelLabel,
+  saving,
+  saveError,
+  onSave,
+  onDraftChange,
+  saveNote,
+}: WizardProps) {
+  const goBack = useGoBack(`/groups/${group.id}`);
   const members = useMemo<Member[]>(
     () => group.members.map((m) => ({ id: m.user_id, name: m.profile?.full_name ?? 'Member' })),
     [group.members],
   );
-  const [draft, setDraft] = useState(() =>
-    newDraft(
-      me,
-      members.map((m) => m.id),
-    ),
+  const [draft, setDraft] = useState(
+    () =>
+      initial ??
+      newDraft(
+        me,
+        members.map((m) => m.id),
+      ),
   );
   const [index, setIndex] = useState(0);
   const [showProblem, setShowProblem] = useState(false);
@@ -96,7 +144,7 @@ function Wizard({ group, me }: { group: Group; me: string }) {
   const problem = stepProblem(step, draft);
   const update: StepProps['update'] = (change) => {
     setDraft((d) => ({ ...d, ...(typeof change === 'function' ? change(d) : change) }));
-    create.reset();
+    onDraftChange();
   };
 
   useEffect(() => {
@@ -111,9 +159,7 @@ function Wizard({ group, me }: { group: Group; me: string }) {
     }
     setShowProblem(false);
     if (step === 'review') {
-      create.mutate(toNewExpense(draft, group.id), {
-        onSuccess: () => void navigate(`/groups/${group.id}`, { replace: true }),
-      });
+      onSave(draft);
     } else {
       setIndex(index + 1);
     }
@@ -133,7 +179,7 @@ function Wizard({ group, me }: { group: Group; me: string }) {
         <div className="relative flex items-center justify-center">
           <IconButton
             icon={index === 0 ? 'close' : 'arrowBack'}
-            label={index === 0 ? 'Cancel adding expense' : 'Previous step'}
+            label={index === 0 ? cancelLabel : 'Previous step'}
             onClick={back}
             className="absolute left-0"
           />
@@ -167,9 +213,10 @@ function Wizard({ group, me }: { group: Group; me: string }) {
 
       <footer className="sticky bottom-0 flex flex-col gap-3 bg-bg px-4 pt-2 pb-[max(24px,env(safe-area-inset-bottom))]">
         {showProblem && problem && <FormMessage>{problem}</FormMessage>}
-        {create.isError && <FormMessage>{describeError(create.error)}</FormMessage>}
-        <Button fullWidth onClick={next} loading={create.isPending}>
-          {NEXT_LABEL[index]}
+        {step === 'review' && saveNote}
+        {saveError != null && <FormMessage>{describeError(saveError)}</FormMessage>}
+        <Button fullWidth onClick={next} loading={saving}>
+          {step === 'review' ? saveLabel : NEXT_LABEL[index]}
         </Button>
       </footer>
     </div>

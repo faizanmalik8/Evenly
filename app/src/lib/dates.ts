@@ -13,3 +13,14 @@ export function formatDate(value: string | Date): string {
     .format(d)
     .replace(/Sept/, 'Sep');
 }
+
+/** "10 Dec, 9:45 pm" (Figma expense history). */
+export function formatDateTime(value: string | Date): string {
+  const d = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return '';
+  const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+    .format(d)
+    .replace(/Sept/, 'Sep');
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(d);
+  return `${day}, ${time}`;
+}
