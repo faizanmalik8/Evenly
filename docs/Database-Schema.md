@@ -38,7 +38,7 @@ create type member_status       as enum ('active','left');
 create type split_mode          as enum ('equal','by_item','custom');
 create type expense_status      as enum ('open','locked','deleted');
 create type payment_status      as enum ('pending','confirmed','rejected');
-create type request_status      as enum ('pending','approved','rejected');
+create type request_status      as enum ('pending','approved','rejected','cancelled','outdated');
 3. Identity and friends
 create table profiles (
   id             uuid primary key references auth.users(id) on delete cascade,
@@ -256,7 +256,8 @@ create table expense_change_requests (
   expense_id   uuid not null references expenses(id) on delete cascade,
   requested_by uuid not null references profiles(id),
   kind         text not null check (kind in ('edit','delete')),
-  proposed     jsonb not null,          -- the new values
+  proposed     jsonb not null,          -- the new bill, same shape as create_expense input
+  -- at most one pending request per expense (unique partial index)
   status       request_status not null default 'pending',
   created_at   timestamptz not null default now(),
   decided_at   timestamptz
@@ -266,7 +267,8 @@ create table expense_change_requests (
 create table expense_change_approvals (
   request_id uuid not null references expense_change_requests(id) on delete cascade,
   funder_id  uuid not null references profiles(id),
-  decision   request_status not null default 'pending',
+  decision   request_status not null default 'pending',  -- pending, approved or rejected
+  reason     text,                                      -- why a funder rejected (max 200)
   decided_at timestamptz,
   primary key (request_id, funder_id)
 );
@@ -277,7 +279,8 @@ create table expense_history (
   id         bigint generated always as identity primary key,
   expense_id uuid not null references expenses(id) on delete cascade,
   changed_by uuid not null references profiles(id),
-  action     text not null,             -- created, edited, approved, locked, deleted
+  action     text not null,             -- created, edited, deleted, change_requested,
+                                        -- change_approved, change_rejected, change_cancelled (locked: Phase 5)
   old_data   jsonb,
   new_data   jsonb,
   created_at timestamptz not null default now()
@@ -382,15 +385,18 @@ Name
 	add_category(name)
 	Function (security definer)
 	Creates a personal category (max 50) or returns the existing one with that name
-	log_expense_history()
-	Trigger
-	Writes expense_history on any change
+	change_expense(expense_id, kind, proposed)
+	Function (security definer)
+	Edit or delete by someone on the bill. Applies at once when no other funder must approve, otherwise opens one pending request for the current funders
+	decide_expense_change(request_id, approve, reason), cancel_expense_change(request_id)
+	Functions (security definer)
+	A funder approves or rejects (all funders must approve; the change applies on the last approval, re-checked); the requester can cancel
+	validate_expense_payload, apply_expense_payload, perform_expense_change, expense_snapshot
+	Functions (internal)
+	Shared checks and writes for adding and editing; each change writes expense_history (no trigger)
 	lock_expense_on_confirm()
 	Trigger on payments
 	When a payment becomes confirmed, locks the expenses in payment_allocations
-	apply_change_request(request_id)
-	Function
-	When all funders approve, applies the proposed change and logs it
 	simplified_transfers(group_id)
 	Function
 	Returns the fewest payments (from, to, amount) that settle the group; used for the preview
@@ -433,7 +439,7 @@ Table
 	join_group only
 	expenses and related tables
 	Members of the group
-	Only through create_expense (edits and delete via change requests in Phase 4 part B)
+	Only through create_expense and change_expense / decide_expense_change / cancel_expense_change
 	categories
 	Built-in ones, your own, and any used in an expense in your groups
 	Only through add_category
