@@ -29,6 +29,9 @@
 | 2026-12-12 | **Friends dropped for now (Phase 2 skipped).** B1-B4 are not built: no friend requests, friend list, `friendships` table, Friends tab or friend notifications. People connect only by joining the same group (group QR or ID). Consequences: payment methods and profiles are visible only to yourself and members of a shared group (RLS widened in Phase 3); creating a group (C1) is name only, with no "pick friends" step, and others join with the group QR/ID; the phone number is shown to group members (no longer "how friends find you"). Next phase is Phase 3 (Groups). |
 | 2026-12-12 | **Phase 3 decisions (approved).** (1) Members join only by group QR or pasted ID; no adding by phone (answers Q7b). (2) Join rate limit: 5 wrong codes per minute and 20 per hour per user (answers Q11). (3) Joining runs in a Postgres `security definer` function `join_group(code)` in the pasted migration, not an Edge Function; same checks (code, paused, archived, rate limit), and it logs every attempt. (4) New libraries: `qrcode` (draw QR) and `qr-scanner` (camera scan). (5) Join code: 10 random characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0/O/1/I/L), shown as `K7QMX-2PA9R`; input ignores case, spaces and dashes. Figma's `EVN-MURREE-482` style is not used (guessable). (6) The QR holds a link `<site origin>/join/<CODE>`, drawn live from the current site, so it works on localhost and Vercel without changes; the in-app scanner also accepts a bare code. (7) If the creator leaves, the creator role passes to the longest-standing active member. Home cards show name and members only until Phases 4-5 add totals, balances and the status chip (Q9 moves to Phase 5). Archive (C8) moves to Phase 5. Leaving is always allowed until balances exist (Phase 5 adds the zero-balance rule). |
 | 2026-12-13 | **Phase 3 tested by the user on the hosted project: working.** Groups migration applied by hand in the SQL Editor (`20261212130000_groups.sql`). |
+| 2026-12-13 | **Rounding rule (answers Q1-Q3; replaces D3 'leftover goes to the funder').** Each person's exact share is worked out as a fraction (their part of the subtotal in any split mode, plus an equal part of tax, service charge and tip) and rounded **once**. People who owe (participants who are not funders) are always **rounded up** to the next rupee, and the screen shows the exact figure, e.g. "Rs 334, rounded up from 333.33". Funders who took part absorb the difference: together they take whatever is left of the total, split by their exact shares (rounded down, leftover rupees to the one who paid most), so shares add up to the total exactly. A funder's share never goes below Rs 0. |
+| 2026-12-13 | **Exception to rule H, chosen by the user:** when the rounded-up shares come to more than the total (no funder took part, or the funders' share would go below Rs 0), the funder receives the extra rupees. Example: Ali pays Rs 1,000 for Sara, Omar and Zain and eats nothing: each owes Rs 334 and Ali gets Rs 1,002. So shares can exceed the total by less than Rs 1 per person who owes; they are never less than the total. Payer amounts must still add up to the total exactly. |
+| 2026-12-13 | **D8 'own side' = nothing.** Every change to an expense by anyone who is not a funder, including their own items or amount, is a change request the funder(s) must approve (D9). With several funders all must approve. A sole funder edits directly; with several funders, an edit by one funder needs the others' approval. Every change is in the edit history (D11). |
 
 ## Known, accepted for now
 - PWA icons and favicon are simple placeholders (teal square with an "E"). Branding is not decided (TechStack section 11).
@@ -38,9 +41,9 @@
 ## Open questions (must be answered before the phase in brackets)
 
 Money and rounding (Phase 4), **do not guess**:
-1. Equal split with **several funders**, or a funder who is **not a participant**: who receives the leftover rupees?
-2. Leftover rupees when **tax, service charge and tip** are split equally: who gets them?
-3. By-item: an item shared by N people whose price does not divide by N: who gets the leftover?
+1. ~~Equal split leftover~~: answered, round up (see Decisions).
+2. ~~Tax, service and tip leftover~~: answered, same rule.
+3. ~~By-item leftover~~: answered, same rule.
 
 Identity and friends:
 4. ~~Phone at setup~~: answered, see Decisions.
