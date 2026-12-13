@@ -66,7 +66,7 @@ export function useLeaveGroup(groupId: string) {
 
 /**
  * Live updates (C5: "the group is notified whenever someone joins"): refetches the group when
- * its members or code change. Realtime applies RLS, so only members receive these events.
+ * its members, code or expenses change. Realtime applies RLS, so only members receive these events.
  * If Realtime is unavailable the screen still works; it just updates on the next refetch.
  */
 export function useGroupLiveUpdates(groupId: string) {
@@ -85,6 +85,12 @@ export function useGroupLiveUpdates(groupId: string) {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'groups', filter: `id=eq.${groupId}` },
         refresh,
+      )
+      // New expenses (Phase 4). The expenses feature keys its queries under ['expenses'].
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'expenses', filter: `group_id=eq.${groupId}` },
+        () => void qc.invalidateQueries({ queryKey: ['expenses'] }),
       )
       .subscribe();
     return () => {

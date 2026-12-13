@@ -10,7 +10,7 @@ type IconProps = {
 };
 
 export function Icon({ name, size, className, label }: IconProps) {
-  const icon = icons[name];
+  const icon: { viewBox: string; d: readonly string[]; evenOdd?: boolean } = icons[name];
   const natural = Number(icon.viewBox.split(' ')[2]);
   const px = size ?? natural;
   return (
@@ -26,7 +26,7 @@ export function Icon({ name, size, className, label }: IconProps) {
       focusable="false"
     >
       {icon.d.map((d) => (
-        <path key={d} d={d} />
+        <path key={d} d={d} fillRule={icon.evenOdd ? 'evenodd' : undefined} />
       ))}
     </svg>
   );
