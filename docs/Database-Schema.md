@@ -13,7 +13,7 @@ Area
 	Expenses
 	categories, expenses, expense_payers, expense_items, expense_item_shares, expense_shares, expense_debts
 	Payments
-	payments, payment_allocations, ledger_adjustments
+	payments, payment_allocations (ledger_adjustments deferred: Simplify is preview only in v1)
 	Edits and audit
 	expense_change_requests, expense_change_approvals, expense_history
 	Notifications
@@ -37,7 +37,7 @@ create type member_role         as enum ('creator','member');
 create type member_status       as enum ('active','left');
 create type split_mode          as enum ('equal','by_item','custom');
 create type expense_status      as enum ('open','locked','deleted');
-create type payment_status      as enum ('pending','confirmed','rejected');
+create type payment_status      as enum ('pending','confirmed','rejected','cancelled');
 create type request_status      as enum ('pending','approved','rejected','cancelled','outdated');
 3. Identity and friends
 create table profiles (
@@ -218,7 +218,10 @@ Mode
   payer_id      uuid not null references profiles(id),   -- the person who owes and paid
   receiver_id   uuid not null references profiles(id),   -- the funder
   amount        integer not null check (amount > 0),
-  method_id     uuid references payment_methods(id) on delete set null,
+  from_method_id uuid references payment_methods(id) on delete set null,  -- payer's account
+  from_method    text,                  -- text copy "Title · number", kept if the method changes
+  to_method_id   uuid references payment_methods(id) on delete set null,  -- funder's account
+  to_method      text,
   note          text,
   status        payment_status not null default 'pending',
   reject_reason text,
@@ -237,17 +240,8 @@ create table payment_allocations (
 );
 
 
--- used when a Simplify result is applied (see open points)
-create table ledger_adjustments (
-  id                uuid primary key default gen_random_uuid(),
-  group_id          uuid not null references groups(id) on delete cascade,
-  debtor_id         uuid not null references profiles(id),
-  creditor_id       uuid not null references profiles(id),
-  amount            integer not null,   -- signed: positive adds to the debt, negative reduces it
-  reason            text not null,
-  source_payment_id uuid references payments(id),
-  created_at        timestamptz not null default now()
-);
+-- ledger_adjustments (for applying a Simplify result) is not created in v1: Simplify is a
+-- preview only (NOTES.md 2026-12-13). Add it if applying is ever designed.
 
 
 -- changes to the shared bill that need funder approval
@@ -314,9 +308,6 @@ from (
   union all
   select group_id, payer_id, receiver_id, -amount
     from payments where status = 'confirmed'
-  union all
-  select group_id, debtor_id, creditor_id, amount
-    from ledger_adjustments
 ) t
 group by group_id, least(debtor_id, creditor_id), greatest(debtor_id, creditor_id);
 
@@ -369,7 +360,7 @@ Name
 	Creator pauses or resumes joining
 	leave_group(group_id)
 	Function (security definer)
-	Marks the member as left; a leaving creator hands the role to the longest-standing member. Refuses while the member's net with anyone in the group (from expense_debts) is not zero; Phase 5 subtracts confirmed payments
+	Marks the member as left; a leaving creator hands the role to the longest-standing member. Refuses while the member's balance with anyone in the group (pair_balances) is not zero or a payment involving them is waiting
 	is_group_member(group_id), shares_group_with(user_id)
 	Functions (security definer)
 	Membership checks used by RLS policies
@@ -394,18 +385,21 @@ Name
 	validate_expense_payload, apply_expense_payload, perform_expense_change, expense_snapshot
 	Functions (internal)
 	Shared checks and writes for adding and editing; each change writes expense_history (no trigger)
-	lock_expense_on_confirm()
-	Trigger on payments
-	When a payment becomes confirmed, locks the expenses in payment_allocations
+	record_payment(group_id, receiver_id, amount, from_method, to_method, note), cancel_payment(payment_id)
+	Functions (security definer)
+	"I paid": at most what the payer owes that person in the group now, minus their waiting payments. The payer can cancel while it waits
+	respond_payment(payment_id, confirm, reason)
+	Function (security definer)
+	The receiver confirms or rejects (reason required). Confirm re-checks the amount, writes payment_allocations against the payer's bills with the receiver, oldest first, locks each bill that receives money, marks its waiting change requests outdated and writes a 'locked' history row
+	pair_owed(group_id, debtor, creditor), method_label(method, owner)
+	Functions (internal)
+	Signed amount one person owes another in a group; text copy of a saved account
 	simplified_transfers(group_id)
-	Function
+	Function (Phase 5 part B)
 	Returns the fewest payments (from, to, amount) that settle the group; used for the preview
-	prevent_leave_with_balance()
-	Trigger on group_members
-	Blocks leaving when the balance is not zero
-	archive_group_if_settled(group_id)
-	Function
-	Archives a settled group and deactivates its join code
+	archive_group(group_id)
+	Function (security definer)
+	The creator archives a group when every balance is zero and nothing waits; joining stops
 	notify_*()
 	Triggers
 	Insert notifications rows for each event
@@ -443,9 +437,9 @@ Table
 	categories
 	Built-in ones, your own, and any used in an expense in your groups
 	Only through add_category
-	payments
-	Payer, receiver
-	Payer creates; receiver confirms or rejects
+	payments, payment_allocations
+	Members of the group (the dashboard shows everyone's status)
+	Only through record_payment, cancel_payment and respond_payment
 	expense_history
 	Members of the group
 	System only
@@ -465,8 +459,8 @@ Table
 11. Seed data
 Built-in categories (owner_id is null): Food, Groceries, Fuel, Travel, Hotel, Shopping, Entertainment, Other.
 12. Open design points
-* Simplify. The preview needs no extra data. Recording an applied simplification is the hardest part of the ledger. ledger_adjustments is the proposed mechanism, so that when a simplified payment is confirmed, the original pair debts reduce correctly. Design and test this before building it.
-* Payment allocation. A payment must be spread across the expenses it covers (oldest first by default). This is what locks an expense, so it needs careful tests, including partial payments.
+* Simplify. Decided 2026-12-13: preview only in v1, nothing is recorded. Applying it would need ledger_adjustments and everyone's approval; not designed.
+* Payment allocation. Decided 2026-12-13: payments are per group and per funder; on confirm they count against the payer's bills with that funder, oldest first (by bill date, then when added), and every bill that receives money locks, even if partly paid. Tested in the database tests.
 * Rounding. Decided 2026-12-13 (see section 5 and NOTES.md): people who owe round up, funders absorb the rest, leftover debt rupees go to the largest creditor. Covered by unit tests and a database-vs-app comparison on random bills.
 * Phone verification. phone_verified exists for later SMS or WhatsApp verification.
 * Smaller units. If paisa ever matters, change amounts to paisa stored in bigint. All logic stays the same.
