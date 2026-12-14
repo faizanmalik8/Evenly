@@ -41,6 +41,7 @@
 | 2026-12-13 | **Phase 5 part A tested by the user on the hosted project: working.** Migration `20261213160000_payments.sql` applied by hand in the SQL Editor. Next: part B (Simplify preview). |
 | 2026-12-13 | **Phase 5 part B (Simplify preview).** Computed in the app from pair_balances, not a database function (schema's `simplified_transfers` not created). Method: exact-amount matches first, then the person who owes most pays the person owed most; at most (people − 1) payments, same money moved; a true minimum is not guaranteed (hard in general). Button on the Balances tab when 2 or more pairs are open; a sheet lists the payments and says it is a preview only. Figma 'Simplify preview' frame not re-checked (Figma MCP limit reached); built in the app's style. |
 | 2026-12-13 | **Phase 5 part B tested by the user: working. Phase 5 complete.** Next: Phase 6 (Notifications). |
+| 2026-12-14 | **Phase 6 decisions (user).** (1) Overdue reminders (F3, answers Q12): the person who owes a funder in a group is reminded once the oldest bill not yet covered by confirmed payments (oldest first, same as the lock rule) was added 3 or more days ago; then again every 7 days until the pair is settled. No reminder while that person has an I paid waiting for that funder in that group. (2) WhatsApp (F4) in two places: the Balances tab 'Owed to you' row (message to that person: group, amount, my default account) and the bill screen (share the bill with each person's amount and the funder's account to any chat or group chat). Manual wa.me links, no WhatsApp API. (3) Firebase project not made yet: the user will be guided step by step when push is built. Events (Feature List F, Friends dropped so no friend or invite events): someone joined (other active members), expense added (participants and funders), change request (the funders), change approved or rejected (the person who asked), I paid (the funder), payment confirmed or rejected (the payer), balance overdue (the person who owes). The person who caused an event is never notified of it. Plan: part A = notifications table, event triggers, Inbox tab, WhatsApp; part B = push (Firebase, send-push Edge Function, webhook); part C = daily overdue job (pg_cron). |
 
 ## Known, accepted for now
 - PWA icons and favicon are simple placeholders (teal square with an "E"). Branding is not decided (TechStack section 11).
@@ -68,7 +69,7 @@ Design:
 
 Later:
 11. ~~Join rate limit~~: 5/minute, 20/hour (see Decisions).
-12. (Phase 6) Overdue reminder threshold ("several days").
+12. ~~(Phase 6) Overdue reminder threshold~~: answered, 3 days then weekly (see Decisions).
 13. (Phase 5) Simplify recording and payment allocation design: to be proposed, not built.
 
 ## Doc notes
