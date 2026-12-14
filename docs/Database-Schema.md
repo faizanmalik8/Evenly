@@ -284,7 +284,10 @@ create table expense_history (
 create table notifications (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null references profiles(id) on delete cascade,
-  type       text not null,             -- expense_added, i_paid, payment_confirmed, ...
+  type       text not null,             -- member_joined, expense_added, change_requested, change_approved,
+                                        -- change_rejected, payment_sent, payment_confirmed, payment_rejected,
+                                        -- balance_overdue (check constraint)
+  -- title = headline ("Ali added Dinner, Rs 1,200"); body = detail · group name; data.url = screen to open
   title      text not null,
   body       text not null,
   data       jsonb not null default '{}',   -- group_id, expense_id, payment_id for deep links
@@ -402,7 +405,7 @@ Name
 	The creator archives a group when every balance is zero and nothing waits; joining stops
 	notify_*()
 	Triggers
-	Insert notifications rows for each event
+	Insert notifications rows for each event (Phase 6 part A): notify_member_joined (group_members), notify_expense_added (expense_history 'created'), notify_change_requested (expense_change_approvals), notify_change_decided (expense_change_requests), notify_payment (payments). The person who caused an event is not notified. mark_notifications_read(ids or null for all) is how a user marks read
 	send_overdue_reminders()
 	pg_cron job, daily
 	Creates reminders for balances open longer than the set number of days
@@ -445,7 +448,7 @@ Table
 	System only
 	notifications
 	Yourself
-	System creates; you mark read
+	System creates (triggers); you mark read through mark_notifications_read
 	10. Indexes
 * group_members (user_id) to list a user’s groups
 * expenses (group_id, expense_date desc) for group screens
