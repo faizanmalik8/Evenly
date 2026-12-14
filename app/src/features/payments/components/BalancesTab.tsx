@@ -22,6 +22,7 @@ import { useCancelPayment, useGroupBalances, useGroupPayments, useRespondPayment
 import type { PairBalance, Payment } from '../types';
 import { PaymentChip, PersonAvatar } from './parts';
 import { SimplifySheet } from './SimplifySheet';
+import { RemindOnWhatsApp } from './WhatsApp';
 
 /**
  * Group "Balances" tab (C7, E1, E4, E5, E7): what I owe with a Pay button, payments waiting for
@@ -156,8 +157,13 @@ function Balances({
             {owed.map((l) => (
               <div key={l.userId} className="flex items-center gap-3 px-4 py-3">
                 <PersonAvatar id={l.userId} name={name(l.userId)} />
-                <p className="min-w-0 flex-1 truncate text-heading font-medium">{name(l.userId)}</p>
-                <p className="text-small font-semibold text-owed">Owes you {formatRs(l.amount)}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-heading font-medium">{name(l.userId)}</p>
+                  <p className="text-small font-semibold text-owed">
+                    Owes you {formatRs(l.amount)}
+                  </p>
+                </div>
+                <RemindOnWhatsApp group={group} userId={l.userId} amount={l.amount} />
               </div>
             ))}
           </ListGroup>

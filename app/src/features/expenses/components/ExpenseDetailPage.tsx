@@ -1,6 +1,7 @@
 import { useParams } from 'react-router-dom';
 import { AppHeader, Card, EmptyState, Icon, QueryBoundary } from '@/components/ui';
 import { useGroup } from '@/features/groups/hooks';
+import { ShareBillOnWhatsApp } from '@/features/payments/components/WhatsApp';
 import type { Group } from '@/features/groups/types';
 import { useUserId } from '@/features/profile/hooks';
 import { cn } from '@/lib/cn';
@@ -220,6 +221,7 @@ function Detail({
             ))}
           </ListCard>
         )}
+        {e.debts.length > 0 && <ShareBillOnWhatsApp group={group} expense={e} />}
       </section>
       {e.status === 'locked' && (
         <p className="flex items-start gap-2 rounded-control bg-track px-4 py-3 text-small text-muted">

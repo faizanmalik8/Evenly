@@ -18,15 +18,30 @@ vi.mock('../hooks', () => ({
   useCancelPayment: () => cancel,
 }));
 
-const member = (user_id: string, full_name: string) => ({
+vi.mock('@/features/profile/hooks', () => ({
+  usePaymentMethods: () =>
+    ok([{ id: 'm1', title: 'Meezan', account_holder: 'Ali Khan', account_number: '0281' }]),
+}));
+
+const member = (user_id: string, full_name: string, phone: string | null = null) => ({
   user_id,
   role: 'member',
   status: 'active',
   joined_at: '2026-12-01T00:00:00Z',
-  profile: { full_name, phone: null },
+  profile: { full_name, phone },
 });
-const people = [member('ali', 'Ali'), member('sara', 'Sara'), member('zaid', 'Zaid')];
-const group = { id: 'g1', status: 'active', members: people, everyone: people } as unknown as Group;
+const people = [
+  member('ali', 'Ali'),
+  member('sara', 'Sara', '+923001234567'),
+  member('zaid', 'Zaid'),
+];
+const group = {
+  id: 'g1',
+  name: 'Murree Trip',
+  status: 'active',
+  members: people,
+  everyone: people,
+} as unknown as Group;
 
 const payment = (change: Partial<Payment>): Payment => ({
   id: 'p1',
@@ -129,5 +144,18 @@ describe('Balances tab', () => {
     expect(within(sheet).getByText('Rs 2,000')).toBeInTheDocument();
     expect(within(sheet).getByText(/You/)).toBeInTheDocument();
     expect(within(sheet).getByText(/preview only/)).toBeInTheDocument();
+  });
+
+  it('reminds a person on WhatsApp with the amount and my account', () => {
+    renderAs('ali');
+    const link = screen.getByRole('link', { name: 'Remind Sara on WhatsApp' });
+    const href = link.getAttribute('href') ?? '';
+    expect(href.startsWith('https://wa.me/923001234567?text=')).toBe(true);
+    const text = decodeURIComponent(href.split('?text=')[1] ?? '');
+    expect(text).toContain('Hi Sara, a reminder from Evenly: you owe me Rs 1,600 in Murree Trip.');
+    expect(text).toContain('Meezan · Ali Khan · 0281');
+    expect(
+      screen.getByRole('link', { name: 'Remind Zaid on WhatsApp' }).getAttribute('href'),
+    ).toMatch(/^https:\/\/wa\.me\/\?text=/);
   });
 });
