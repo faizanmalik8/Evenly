@@ -70,8 +70,8 @@ describe('Add expense steps', () => {
       total: '1000',
       mode: 'by_item',
       items: [
-        { key: '1', name: 'Pizza', price: '600', sharers: ['ali', 'sara', 'omar'] },
-        { key: '2', name: '', price: '300', sharers: ['sara'] },
+        { key: '1', name: 'Pizza', price: '600', everyone: true, sharers: [] },
+        { key: '2', name: '', price: '300', everyone: false, sharers: ['sara'] },
       ],
     });
     expect(stepProblem('split', d)).toMatch(/name/);
@@ -80,6 +80,29 @@ describe('Add expense steps', () => {
     d.items = d.items.map((i) => (i.key === '2' ? { ...i, price: '400' } : i));
     expect(stepProblem('split', d)).toBeNull();
     expect(toNewExpense(d, 'g1').items).toHaveLength(2);
+  });
+
+  it('by item: everyone, or only the people picked (5 friends, 3 cold drinks)', () => {
+    const five = ['ali', 'sara', 'omar', 'zaid', 'bilal'];
+    const d = filled({
+      total: '5300',
+      participants: five,
+      mode: 'by_item',
+      items: [
+        { key: '1', name: 'Food', price: '5000', everyone: true, sharers: [] },
+        { key: '2', name: 'Cold drinks', price: '300', everyone: false, sharers: [] },
+      ],
+    });
+    expect(stepProblem('split', d)).toBe('Pick who shared Cold drinks.');
+    d.items = d.items.map((i) => (i.key === '2' ? { ...i, sharers: ['zaid', 'ali', 'omar'] } : i));
+    expect(stepProblem('split', d)).toBeNull();
+    const items = toNewExpense(d, 'g1').items;
+    expect(items?.[0]?.sharers).toEqual(five);
+    expect(items?.[1]?.sharers).toEqual(['ali', 'omar', 'zaid']); // bill order
+    // "Everyone" follows the bill's people; picks of someone no longer on the bill are dropped
+    d.participants = ['ali', 'sara', 'omar', 'zaid'];
+    const again = toNewExpense(d, 'g1').items;
+    expect(again?.[0]?.sharers).toEqual(['ali', 'sara', 'omar', 'zaid']);
   });
 
   it('custom amounts treat empty as 0 and must add up', () => {

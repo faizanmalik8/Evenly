@@ -562,11 +562,13 @@ const MODES: { value: SplitMode; label: string }[] = [
 ];
 
 let itemCounter = 0;
-const newItem = (sharers: string[]): DraftItem => ({
+/** A new item is shared by everyone on the bill until the user picks "Only some". */
+const newItem = (): DraftItem => ({
   key: `item-${++itemCounter}`,
   name: '',
   price: '',
-  sharers,
+  everyone: true,
+  sharers: [],
 });
 
 function SplitStep(props: StepProps & HeadingProps) {
@@ -576,7 +578,7 @@ function SplitStep(props: StepProps & HeadingProps) {
   function choose(mode: SplitMode) {
     update((d) => ({
       mode,
-      items: mode === 'by_item' && d.items.length === 0 ? [newItem(d.participants)] : d.items,
+      items: mode === 'by_item' && d.items.length === 0 ? [newItem()] : d.items,
     }));
   }
 
@@ -657,12 +659,93 @@ function ItemsEditor({ draft, update, members }: StepProps) {
               />
             )}
           </div>
+          <ItemSharedBy
+            n={n}
+            item={item}
+            participants={draft.participants}
+            members={members}
+            onChange={(change) => setItem(item.key, change)}
+          />
+        </Card>
+      ))}
+      <Button
+        variant="secondary"
+        icon="add"
+        fullWidth
+        onClick={() => update((d) => ({ items: [...d.items, newItem()] }))}
+        disabled={draft.items.length >= 100}
+      >
+        Add item
+      </Button>
+    </section>
+  );
+}
+
+/** "Shared by: Everyone / Only some" for one item; under Only some, tap each person. */
+function ItemSharedBy({
+  n,
+  item,
+  participants,
+  members,
+  onChange,
+}: {
+  n: number;
+  item: DraftItem;
+  participants: string[];
+  members: StepProps['members'];
+  onChange: (change: Partial<DraftItem>) => void;
+}) {
+  const label = item.name.trim() || `item ${n + 1}`;
+  const picked = participants.filter((u) => item.sharers.includes(u));
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <span className="shrink-0 text-small font-medium text-muted">Shared by</span>
+        <div
+          role="radiogroup"
+          aria-label={`Who shared ${label}`}
+          className="grid flex-1 grid-cols-2 gap-1 rounded-control bg-track p-1"
+        >
+          {(
+            [
+              [true, 'Everyone'],
+              [false, 'Only some'],
+            ] as const
+          ).map(([everyone, text]) => (
+            <button
+              key={text}
+              type="button"
+              role="radio"
+              aria-checked={item.everyone === everyone}
+              onClick={() => onChange({ everyone })}
+              className={cn(
+                'min-h-11 rounded-[10px] text-small font-medium',
+                item.everyone === everyone ? 'bg-card text-primary shadow-card' : 'text-muted',
+              )}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      </div>
+      {item.everyone ? (
+        <p className="text-small text-muted">
+          Split among all {participants.length} {participants.length === 1 ? 'person' : 'people'} on
+          this bill.
+        </p>
+      ) : (
+        <>
+          <p className="text-small text-muted">
+            {picked.length === 0
+              ? 'Tap the people who shared it.'
+              : `Split among ${picked.length} ${picked.length === 1 ? 'person' : 'people'}.`}
+          </p>
           <div
             role="group"
-            aria-label={`Who shared item ${n + 1}`}
+            aria-label={`People who shared ${label}`}
             className="flex flex-wrap gap-2"
           >
-            {draft.participants.map((u) => {
+            {participants.map((u) => {
               const on = item.sharers.includes(u);
               return (
                 <button
@@ -670,10 +753,10 @@ function ItemsEditor({ draft, update, members }: StepProps) {
                   type="button"
                   aria-pressed={on}
                   onClick={() =>
-                    setItem(item.key, {
+                    onChange({
                       sharers: on
                         ? item.sharers.filter((x) => x !== u)
-                        : draft.participants.filter((x) => x === u || item.sharers.includes(x)),
+                        : participants.filter((x) => x === u || item.sharers.includes(x)),
                     })
                   }
                   className={cn(
@@ -689,18 +772,9 @@ function ItemsEditor({ draft, update, members }: StepProps) {
               );
             })}
           </div>
-        </Card>
-      ))}
-      <Button
-        variant="secondary"
-        icon="add"
-        fullWidth
-        onClick={() => update((d) => ({ items: [...d.items, newItem(d.participants)] }))}
-        disabled={draft.items.length >= 100}
-      >
-        Add item
-      </Button>
-    </section>
+        </>
+      )}
+    </div>
   );
 }
 

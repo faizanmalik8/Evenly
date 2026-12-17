@@ -86,6 +86,8 @@ describe('editing an existing bill', () => {
     const snap = snapshotOf(expense);
     const draft = draftFromSnapshot(snap);
     expect(draft).toMatchObject({ total: '1000', tip: '100', tax: '', mode: 'by_item' });
+    // an item everyone shared opens as "Everyone", the others as "Only some"
+    expect(draft.items.map((i) => i.everyone)).toEqual([true, false]);
     const { group_id, ...payload } = toNewExpense(draft, 'g1');
     expect(group_id).toBe('g1');
     expect(payload).toEqual({ ...snap, items: snap.items, custom: undefined });

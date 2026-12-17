@@ -6,7 +6,24 @@ import { parseRupees } from '@/lib/money';
 import { MAX_BILL, splitProblems, type SplitInput, type SplitMode } from '@/lib/split';
 import type { NewExpense } from './types';
 
-export type DraftItem = { key: string; name: string; price: string; sharers: string[] };
+/**
+ * One item of a by-item bill. `everyone` = shared by everyone on the bill (the default; follows
+ * the bill's people if they change). Otherwise only the people in `sharers`, picked one by one.
+ */
+export type DraftItem = {
+  key: string;
+  name: string;
+  price: string;
+  everyone: boolean;
+  sharers: string[];
+};
+
+/** Who an item is split among: everyone on the bill, or the people picked for it. */
+export function itemSharers(d: Pick<Draft, 'participants'>, item: DraftItem): string[] {
+  return item.everyone
+    ? [...d.participants]
+    : d.participants.filter((u) => item.sharers.includes(u));
+}
 
 export type Draft = {
   total: string;
@@ -89,7 +106,7 @@ export function toSplitInput(d: Draft): SplitInput | null {
   if (subtotal === null || extras === null || payers.some((p) => p.amount === null)) return null;
   const items =
     d.mode === 'by_item'
-      ? d.items.map((i) => ({ price: parseRupees(i.price) ?? -1, sharers: i.sharers }))
+      ? d.items.map((i) => ({ price: parseRupees(i.price) ?? -1, sharers: itemSharers(d, i) }))
       : undefined;
   const custom =
     d.mode === 'custom'
@@ -149,6 +166,10 @@ export function stepProblem(step: Step, d: Draft): string | null {
       if (!input) return 'Some amounts are not whole rupees.';
       if (d.mode === 'by_item' && d.items.some((i) => i.name.trim() === ''))
         return 'Give each item a name.';
+      if (d.mode === 'by_item') {
+        const unpicked = d.items.find((i) => itemSharers(d, i).length === 0);
+        if (unpicked) return `Pick who shared ${unpicked.name.trim()}.`;
+      }
       return splitProblems(input)[0] ?? null;
     }
   }
@@ -174,7 +195,7 @@ export function toNewExpense(d: Draft, groupId: string): NewExpense {
         ? d.items.map((i) => ({
             name: i.name.trim(),
             price: parseRupees(i.price) ?? 0,
-            sharers: i.sharers,
+            sharers: itemSharers(d, i),
           }))
         : undefined,
     custom: d.mode === 'custom' ? input.custom : undefined,

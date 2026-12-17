@@ -122,4 +122,46 @@ describe('Add expense', () => {
     await user.click(screen.getByRole('button', { name: /Next: Who shared/ }));
     expect(screen.getByRole('heading', { name: 'Who shared?' })).toBeInTheDocument();
   });
+
+  it('by item: food for everyone, cold drinks only for the people picked', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const next = (name: RegExp) => user.click(screen.getByRole('button', { name }));
+    await user.type(screen.getByLabelText('Total amount'), '1,500');
+    await user.type(screen.getByLabelText('Title'), 'Dinner');
+    await user.click(screen.getByRole('radio', { name: 'Food' }));
+    await next(/Next: Who paid/);
+    await next(/Next: Who shared/);
+    await next(/Next: Extras/);
+    await next(/Next: Split mode/);
+    await user.click(screen.getByRole('radio', { name: 'By item' }));
+
+    await user.type(screen.getByLabelText('Item 1'), 'Food');
+    await user.type(screen.getByLabelText('Price of item 1'), '1200');
+    expect(screen.getByRole('radio', { name: 'Everyone' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('Split among all 3 people on this bill.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Add item' }));
+    await user.type(screen.getByLabelText('Item 2'), 'Cold drinks');
+    await user.type(screen.getByLabelText('Price of item 2'), '300');
+    const drinks = screen.getByRole('radiogroup', { name: 'Who shared Cold drinks' });
+    await user.click(within(drinks).getByRole('radio', { name: 'Only some' }));
+    const people = screen.getByRole('group', { name: 'People who shared Cold drinks' });
+    // nobody is ticked yet, and the step says so
+    expect(within(people).getAllByRole('button', { pressed: false })).toHaveLength(3);
+    await next(/Next: Review/);
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick who shared Cold drinks.');
+
+    await user.click(within(people).getByRole('button', { name: 'Omar' }));
+    await user.click(within(people).getByRole('button', { name: /Ali/ }));
+    expect(screen.getByText('Split among 2 people.')).toBeInTheDocument();
+    await next(/Next: Review/);
+    await next(/Save expense/);
+
+    const sent = mutate.mock.calls[0]?.[0] as NewExpense;
+    expect(sent.items).toEqual([
+      { name: 'Food', price: 1200, sharers: ['ali', 'sara', 'omar'] },
+      { name: 'Cold drinks', price: 300, sharers: ['ali', 'omar'] },
+    ]);
+  });
 });

@@ -66,6 +66,8 @@ export function draftFromSnapshot(s: ExpenseSnapshot): Draft {
       key: `item-saved-${n}`,
       name: i.name,
       price: String(i.price),
+      // An item everyone on the bill shared opens as "Everyone"; otherwise "Only some".
+      everyone: s.participants.every((u) => i.sharers.includes(u)),
       sharers: [...i.sharers],
     })),
     custom: Object.fromEntries(Object.entries(s.custom ?? {}).map(([u, a]) => [u, String(a)])),
