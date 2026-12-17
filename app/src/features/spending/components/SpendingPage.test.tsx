@@ -25,6 +25,9 @@ const row = (change: Partial<SpendingRow>): SpendingRow => ({
   category_icon: 'food',
   share_amount: 1600,
   can_open: true,
+  kind: 'group',
+  note: null,
+  group_deleted: false,
   ...change,
 });
 
@@ -121,6 +124,39 @@ describe('My Spending', () => {
     expect(screen.getByRole('button', { name: 'Next month' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Previous month' }));
     expect(screen.getByRole('button', { name: 'Next month' })).toBeEnabled();
+  });
+
+  it('counts personal expenses and bills from deleted groups', () => {
+    rows = [
+      row({}),
+      row({
+        kind: 'personal',
+        expense_id: 'p1',
+        title: 'Groceries',
+        group_id: null,
+        group_name: null,
+        share_amount: 900,
+        category_id: null,
+        category_name: null,
+        category_icon: null,
+        can_open: false,
+      }),
+      row({ expense_id: 'e9', title: 'Boat ride', group_deleted: true, can_open: false }),
+    ];
+    renderAt('/spending?month=2026-11');
+    expect(screen.getAllByText('Rs 4,100')).toHaveLength(2); // the total and the chosen bar
+    expect(screen.getByRole('button', { name: /No category/ })).toHaveTextContent('Rs 900');
+    expect(screen.getByRole('link', { name: /Groceries/ })).toHaveAttribute(
+      'href',
+      '/spending/p1/edit',
+    );
+    expect(screen.getByRole('link', { name: /Groceries/ })).toHaveTextContent('Personal');
+    expect(screen.getByText(/group deleted/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Boat ride/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add personal expense' })).toHaveAttribute(
+      'href',
+      '/spending/new',
+    );
   });
 
   it('says when nothing was spent', () => {

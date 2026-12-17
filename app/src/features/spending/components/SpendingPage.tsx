@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { Card, EmptyState, IconButton, QueryBoundary } from '@/components/ui';
+import { Card, EmptyState, Icon, IconButton, QueryBoundary } from '@/components/ui';
 import { CategoryIcon, ListCard } from '@/features/expenses/components/parts';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/dates';
@@ -135,7 +135,7 @@ function Spending({
           </p>
         )}
         <p className="mt-1 text-caption text-muted">
-          Your share of bills in all your groups, not what you paid.
+          Your share of group bills (not what you paid), plus expenses you added yourself.
         </p>
       </Card>
 
@@ -164,17 +164,24 @@ function Spending({
             </button>
           )}
         </div>
+        <Link
+          to="/spending/new"
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-control border border-dashed border-primary px-4 text-body font-semibold text-primary hover:bg-primary-tint/60"
+        >
+          <Icon name="add" size={20} />
+          Add personal expense
+        </Link>
         {bills.length === 0 ? (
           <EmptyState
             icon="pieChart"
             title={`Nothing spent in ${longMonth(month)}`}
-            description="Bills you share in any of your groups will be added up here."
+            description="Bills you share in any of your groups, and expenses you add yourself, are added up here."
             className="py-6"
           />
         ) : (
           <ListCard>
             {bills.map((r) => (
-              <li key={r.expense_id}>
+              <li key={`${r.kind}-${r.expense_id}`}>
                 <BillRow row={r} />
               </li>
             ))}
@@ -186,14 +193,19 @@ function Spending({
 }
 
 function BillRow({ row: r }: { row: SpendingRow }) {
+  const personal = r.kind === 'personal';
+  const where = personal
+    ? 'Personal'
+    : [r.group_name, r.group_deleted ? 'group deleted' : !r.can_open ? 'you left this group' : null]
+        .filter(Boolean)
+        .join(' • ');
   const content = (
     <>
       <CategoryIcon icon={r.category_icon} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-heading font-medium">{r.title}</span>
         <span className="block truncate text-small text-muted">
-          {r.group_name} • {formatDate(r.expense_date)}
-          {!r.can_open && ' • you left this group'}
+          {where} • {formatDate(r.expense_date)}
         </span>
       </span>
       <span className="shrink-0 text-heading font-semibold tabular-nums">
@@ -201,11 +213,13 @@ function BillRow({ row: r }: { row: SpendingRow }) {
       </span>
     </>
   );
-  return r.can_open ? (
-    <Link
-      to={`/groups/${r.group_id}/expenses/${r.expense_id}`}
-      className="flex min-h-11 items-center gap-3 px-4 py-3 hover:bg-bg"
-    >
+  const to = personal
+    ? `/spending/${r.expense_id}/edit`
+    : r.can_open && r.group_id
+      ? `/groups/${r.group_id}/expenses/${r.expense_id}`
+      : null;
+  return to ? (
+    <Link to={to} className="flex min-h-11 items-center gap-3 px-4 py-3 hover:bg-bg">
       {content}
     </Link>
   ) : (

@@ -19,6 +19,9 @@ const SetupPage = lazy(() => import('@/features/profile/components/SetupPage'));
 const HomePage = lazy(() => import('@/features/groups/components/HomePage'));
 const InboxPage = lazy(() => import('@/features/notifications/components/InboxPage'));
 const SpendingPage = lazy(() => import('@/features/spending/components/SpendingPage'));
+const PersonalExpensePage = lazy(
+  () => import('@/features/spending/components/PersonalExpensePage'),
+);
 const CreateGroupPage = lazy(() => import('@/features/groups/components/CreateGroupPage'));
 const GroupReadyPage = lazy(() => import('@/features/groups/components/GroupReadyPage'));
 const JoinGroupPage = lazy(() => import('@/features/groups/components/JoinGroupPage'));
@@ -86,6 +89,8 @@ const appRoutes: RouteObject[] = envResult.ok
                   { path: '/profile', element: <ProfilePage /> },
                 ],
               },
+              { path: '/spending/new', element: <PersonalExpensePage /> },
+              { path: '/spending/:id/edit', element: <PersonalExpensePage /> },
               { path: '/groups/new', element: <CreateGroupPage /> },
               { path: '/groups/:id', element: <GroupPage /> },
               { path: '/groups/:id/ready', element: <GroupReadyPage /> },

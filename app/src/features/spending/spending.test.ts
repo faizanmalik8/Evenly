@@ -25,6 +25,9 @@ const row = (change: Partial<SpendingRow>): SpendingRow => ({
   category_icon: 'food',
   share_amount: 1000,
   can_open: true,
+  kind: 'group',
+  note: null,
+  group_deleted: false,
   ...change,
 });
 
