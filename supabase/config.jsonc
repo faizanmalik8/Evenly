@@ -465,6 +465,14 @@
     // },
   },
 
+  // Evenly (Phase 6): send-push is called by the database with its own password
+  // (x-push-secret), not with a user's login, so JWT verification is off for it.
+  "functions": {
+    "send-push": {
+      "verify_jwt": false
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,

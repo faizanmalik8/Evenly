@@ -55,7 +55,10 @@ create table device_tokens (
   user_id      uuid not null references profiles(id) on delete cascade,
   token        text not null unique,       -- FCM token
   platform     text not null check (platform in ('android','ios','web')),
+  created_at   timestamptz not null default now(),
   last_seen_at timestamptz not null default now()
+  -- written only through register_device_token / remove_device_token (and send-push, which
+  -- deletes tokens FCM reports as gone). A token saved by another account moves to the new one.
 );
 
 
@@ -409,6 +412,12 @@ Name
 	send_overdue_reminders()
 	pg_cron job, daily
 	Creates reminders for balances open longer than the set number of days
+	register_device_token(token, platform) / remove_device_token(token)
+	Functions (security definer)
+	Save or forget this device for push (Phase 6 part B)
+	notifications_request_push()
+	Trigger on notifications insert
+	Queues an HTTPS call (pg_net) to the Edge Function send-push with the notification id and a password from Vault (push_function_url, push_webhook_secret); never blocks the event
 	9. Row Level Security summary
 Table
 	Read
