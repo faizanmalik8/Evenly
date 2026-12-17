@@ -97,7 +97,8 @@ create unique index friendship_pair on friendships
   join_enabled boolean not null default true,
   status       group_status not null default 'active',
   created_at   timestamptz not null default now(),
-  archived_at  timestamptz
+  archived_at  timestamptz,
+  deleted_at   timestamptz   -- creator deleted it (only when archived); is_group_member() is then false for all
 );
 
 
@@ -108,8 +109,12 @@ create table group_members (
   status    member_status not null default 'active',
   joined_at timestamptz not null default now(),
   left_at   timestamptz,
+  hidden_at timestamptz,   -- this member hid the archived group from their own Home list
   primary key (group_id, user_id)
 );
+
+-- delete_group(group): creator only, archived and settled; sets deleted_at (soft delete, so each
+-- member's My Spending history stays). set_group_hidden(group, hidden): any member, archived only.
 
 
 -- used to rate limit guessing of join codes
@@ -121,6 +126,21 @@ create table join_attempts (
   created_at timestamptz not null default now()
 );
 The group QR code is generated in the app from join_code, so no image is stored.
+
+-- Personal expenses (NOTES 2026-12-18): my own spending outside any group, only I see them
+create table personal_expenses (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references profiles(id) on delete cascade,
+  title        text not null,            -- 1-80 chars
+  amount       integer not null,         -- 1 .. 1,00,00,000 whole rupees
+  category_id  uuid references categories(id) on delete set null,  -- built-in or my own
+  expense_date date not null default current_date,
+  note         text,                     -- up to 200 chars
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+-- RLS: the owner reads, adds, edits and deletes their own; nobody else sees them.
+-- my_spending(from, to) returns both kinds: kind 'group' (my share of a bill) and 'personal'.
 5. Expenses
 create table categories (
   id       uuid primary key default gen_random_uuid(),
