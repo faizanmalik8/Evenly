@@ -19,7 +19,7 @@ Area
 	Notifications
 	notifications
 	Derived views
-	pair_balances, group_member_balances, monthly_spending
+	pair_balances, group_member_balances (My Spending uses the function my_spending, not a view)
 	Main relationships:
 * A user has one profile, many payment methods and many devices.
 * Two users are linked by one friendship row.
@@ -329,7 +329,10 @@ from (
 group by group_id, user_id;
 
 
--- My Spending: each user's share per month and category across all groups
+-- My Spending: NOT created as this view (Phase 7, NOTES 2026-12-18). It is the security definer
+-- function my_spending(from, to), which returns only the caller's own share rows, so past shares
+-- from groups they left still count; the app adds them up by month and category.
+-- Original draft, for reference:
 create view monthly_spending with (security_invoker = true) as
 select s.user_id,
        date_trunc('month', e.expense_date)::date as month,
