@@ -5,6 +5,7 @@ import { describeError } from '@/lib/queryClient';
 import { useInbox, useMarkRead } from '../hooks';
 import { notificationLink, notificationLook, timeAgo } from '../inbox';
 import type { AppNotification } from '../types';
+import { PushCard } from './PushCard';
 
 const toneClass = {
   primary: 'bg-primary-tint text-primary',
@@ -42,6 +43,7 @@ export default function InboxPage() {
         )}
       </header>
       <main className="flex flex-col gap-3 px-4 pb-8">
+        <PushCard />
         {markRead.isError && <FormMessage>{describeError(markRead.error)}</FormMessage>}
         <QueryBoundary
           query={inbox}

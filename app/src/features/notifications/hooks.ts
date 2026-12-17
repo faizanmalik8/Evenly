@@ -58,3 +58,17 @@ export function useInboxLiveUpdates(me: string) {
     };
   }, [me, qc]);
 }
+
+let pushRefreshedFor: string | null = null;
+
+/**
+ * Once per signed-in user per app start: if notifications are already allowed, register this
+ * device again (tokens can change, and a new account on this device needs its own row).
+ */
+export function useRefreshPushOnStart(me: string) {
+  useEffect(() => {
+    if (pushRefreshedFor === me) return;
+    pushRefreshedFor = me;
+    void import('./push').then((p) => p.refreshPush());
+  }, [me]);
+}

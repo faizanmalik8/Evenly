@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { getSupabase } from '@/lib/supabase';
+import { forgetThisDevice } from '@/features/notifications/push';
 
 /**
  * Auth actions. None of them navigate: when the session changes, AuthProvider updates and
@@ -41,6 +42,8 @@ export function useLogOut() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async () => {
+      // While still signed in: stop pushes to this device (best effort, capped at 5 seconds).
+      await forgetThisDevice();
       const { error } = await getSupabase().auth.signOut();
       throwIf(error);
     },

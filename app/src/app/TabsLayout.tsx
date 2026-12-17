@@ -1,7 +1,11 @@
 import { Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 import { BottomTabs, LoadingState, type TabKey } from '@/components/ui';
-import { useInboxLiveUpdates, useUnreadCount } from '@/features/notifications/hooks';
+import {
+  useInboxLiveUpdates,
+  useRefreshPushOnStart,
+  useUnreadCount,
+} from '@/features/notifications/hooks';
 import { useUserId } from '@/features/profile/hooks';
 
 /** Tabs shown so far. Friends and Spending join in their phases (NOTES.md). */
@@ -12,6 +16,7 @@ export function TabsLayout() {
   const me = useUserId();
   const unread = useUnreadCount();
   useInboxLiveUpdates(me);
+  useRefreshPushOnStart(me);
   return (
     <div className="flex min-h-dvh flex-col">
       <div className="flex flex-1 flex-col pb-20">

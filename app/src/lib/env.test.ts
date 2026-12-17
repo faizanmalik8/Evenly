@@ -16,8 +16,24 @@ describe('parseEnv', () => {
         supabaseUrl: 'https://abc.supabase.co',
         supabaseAnonKey: anon,
         requestTimeoutMs: 15000,
+        firebase: null,
       },
     });
+  });
+
+  it('turns push on only when all five Firebase values are set', () => {
+    const base = { VITE_SUPABASE_URL: 'https://abc.supabase.co', VITE_SUPABASE_ANON_KEY: anon };
+    const fb = {
+      VITE_FIREBASE_API_KEY: 'k',
+      VITE_FIREBASE_PROJECT_ID: 'evenly',
+      VITE_FIREBASE_MESSAGING_SENDER_ID: '123',
+      VITE_FIREBASE_APP_ID: '1:123:web:abc',
+      VITE_FIREBASE_VAPID_KEY: 'BVapid',
+    };
+    const all = parseEnv({ ...base, ...fb });
+    expect(all.ok && all.env.firebase?.projectId).toBe('evenly');
+    const some = parseEnv({ ...base, ...fb, VITE_FIREBASE_VAPID_KEY: '' });
+    expect(some.ok && some.env.firebase).toBe(null);
   });
 
   it('reports every missing variable by name', () => {

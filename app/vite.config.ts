@@ -29,13 +29,16 @@ export default defineConfig({
           { src: 'pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: {
-        // App shell only. API data is never cached by the service worker:
-        // balances must always come fresh from Supabase.
+      // Own service worker (src/sw.ts) so it can also show pushes (Phase 6). It caches the app
+      // shell only. API data is never cached: balances must always come fresh from Supabase.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        navigateFallback: '/index.html',
-        runtimeCaching: [],
       },
+      // The service worker also runs in npm run dev, so push can be tried on localhost.
+      devOptions: { enabled: true, type: 'module' },
     }),
   ],
   resolve: {

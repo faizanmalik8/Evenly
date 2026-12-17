@@ -12,6 +12,8 @@ vi.mock('../hooks', () => ({
   useMarkRead: () => markRead,
 }));
 
+vi.mock('./PushCard', () => ({ PushCard: () => null }));
+
 const G = '11111111-2222-3333-4444-555555555555';
 const note = (change: Partial<AppNotification>): AppNotification => ({
   id: 'n1',

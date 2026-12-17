@@ -24,12 +24,29 @@ const envSchema = z.object({
         'looks like a service_role / secret key. Use the anon (public) key; the secret key must never be in the app.',
     }),
   VITE_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
+  // Push (Phase 6, docs/FCM-Setup.md). Optional: when any is missing the app works without push.
+  VITE_FIREBASE_API_KEY: z.string().trim().optional(),
+  VITE_FIREBASE_PROJECT_ID: z.string().trim().optional(),
+  VITE_FIREBASE_MESSAGING_SENDER_ID: z.string().trim().optional(),
+  VITE_FIREBASE_APP_ID: z.string().trim().optional(),
+  VITE_FIREBASE_VAPID_KEY: z.string().trim().optional(),
 });
+
+/** Firebase web config. Not secret: it only identifies the app (the private key is server-only). */
+export type FirebaseConfig = {
+  apiKey: string;
+  projectId: string;
+  messagingSenderId: string;
+  appId: string;
+  vapidKey: string;
+};
 
 export type Env = {
   supabaseUrl: string;
   supabaseAnonKey: string;
   requestTimeoutMs: number;
+  /** Null until all five VITE_FIREBASE_* values are set; push is then hidden. */
+  firebase: FirebaseConfig | null;
 };
 
 export type EnvResult = { ok: true; env: Env } | { ok: false; problems: string[] };
@@ -56,6 +73,23 @@ export function looksLikeServiceKey(key: string): boolean {
   }
 }
 
+function firebaseFrom(d: {
+  VITE_FIREBASE_API_KEY?: string;
+  VITE_FIREBASE_PROJECT_ID?: string;
+  VITE_FIREBASE_MESSAGING_SENDER_ID?: string;
+  VITE_FIREBASE_APP_ID?: string;
+  VITE_FIREBASE_VAPID_KEY?: string;
+}): FirebaseConfig | null {
+  const c = {
+    apiKey: d.VITE_FIREBASE_API_KEY ?? '',
+    projectId: d.VITE_FIREBASE_PROJECT_ID ?? '',
+    messagingSenderId: d.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '',
+    appId: d.VITE_FIREBASE_APP_ID ?? '',
+    vapidKey: d.VITE_FIREBASE_VAPID_KEY ?? '',
+  };
+  return Object.values(c).every((v) => v.length > 0) ? c : null;
+}
+
 export function parseEnv(raw: Record<string, unknown>): EnvResult {
   const cleaned = Object.fromEntries(
     Object.entries(raw).map(([k, v]) => [k, v === '' ? undefined : v]),
@@ -73,6 +107,7 @@ export function parseEnv(raw: Record<string, unknown>): EnvResult {
       supabaseUrl: result.data.VITE_SUPABASE_URL.replace(/\/+$/, ''),
       supabaseAnonKey: result.data.VITE_SUPABASE_ANON_KEY,
       requestTimeoutMs: result.data.VITE_REQUEST_TIMEOUT_MS,
+      firebase: firebaseFrom(result.data),
     },
   };
 }
