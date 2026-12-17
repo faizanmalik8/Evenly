@@ -3,7 +3,7 @@ import { cn } from '@/lib/cn';
 import { Icon, type IconName } from './Icon';
 import { Spinner } from './Spinner';
 
-export type ButtonVariant = 'primary' | 'accent' | 'secondary' | 'ghost';
+export type ButtonVariant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger';
 
 const variants: Record<ButtonVariant, string> = {
   // Figma: teal fill, white text (Create group, Create account, Retry)
@@ -14,6 +14,8 @@ const variants: Record<ButtonVariant, string> = {
   secondary: 'bg-card text-ink border border-line hover:bg-bg active:bg-line/60',
   // Text only, teal (Figma "Log in", "Review" links)
   ghost: 'bg-transparent text-primary hover:bg-primary-tint/60',
+  // Red fill, white text, for actions that can't be undone (Delete group)
+  danger: 'bg-rejected text-white hover:bg-[#991b1b] active:bg-[#7f1d1d]',
 };
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {

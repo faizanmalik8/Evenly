@@ -3,7 +3,7 @@ import { getSupabase } from '@/lib/supabase';
 import type { Group, GroupMember, JoinStatus } from './types';
 
 const GROUP_SELECT = `id, name, created_by, join_code, join_enabled, status, created_at,
-  group_members ( user_id, role, status, joined_at, profile:profiles ( full_name, phone ) )`;
+  group_members ( user_id, role, status, joined_at, hidden_at, profile:profiles ( full_name, phone ) )`;
 
 type GroupRow = Omit<Group, 'members' | 'everyone'> & { group_members: GroupMember[] };
 
@@ -52,6 +52,16 @@ export async function fetchGroup(id: string): Promise<Group | null> {
   } catch (e) {
     return explainMissing(e);
   }
+}
+
+/** The creator deletes an archived, settled group for everyone. */
+export async function deleteGroup(groupId: string): Promise<void> {
+  unwrap(await getSupabase().rpc('delete_group', { p_group: groupId }));
+}
+
+/** Hides an archived group from my own list, or shows it again. */
+export async function setGroupHidden(groupId: string, hidden: boolean): Promise<void> {
+  unwrap(await getSupabase().rpc('set_group_hidden', { p_group: groupId, p_hidden: hidden }));
 }
 
 export async function createGroup(name: string): Promise<string> {

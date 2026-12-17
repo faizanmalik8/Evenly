@@ -3,11 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSupabase } from '@/lib/supabase';
 import {
   createGroup,
+  deleteGroup,
   fetchGroup,
   fetchMyGroups,
   joinGroup,
   leaveGroup,
   regenerateJoinCode,
+  setGroupHidden,
   setJoinEnabled,
 } from './api';
 
@@ -28,6 +30,30 @@ export function useGroup(id: string) {
 function useInvalidateGroups() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: groupKeys.all });
+}
+
+/** Deleting hides the group, its bills and payments, so refresh all of them. */
+export function useDeleteGroup(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => deleteGroup(groupId),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: groupKeys.one(groupId) });
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: groupKeys.all }),
+        qc.invalidateQueries({ queryKey: ['payments'] }),
+        qc.invalidateQueries({ queryKey: ['expenses'] }),
+      ]);
+    },
+  });
+}
+
+export function useSetGroupHidden(groupId: string) {
+  const invalidate = useInvalidateGroups();
+  return useMutation({
+    mutationFn: (hidden: boolean) => setGroupHidden(groupId, hidden),
+    onSuccess: invalidate,
+  });
 }
 
 export function useCreateGroup() {

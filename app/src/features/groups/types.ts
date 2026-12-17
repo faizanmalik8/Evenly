@@ -7,6 +7,8 @@ export type GroupMember = {
   role: MemberRole;
   status: 'active' | 'left';
   joined_at: string;
+  /** Set when this member hid the (archived) group from their own list. */
+  hidden_at: string | null;
   profile: { full_name: string; phone: string | null } | null;
 };
 

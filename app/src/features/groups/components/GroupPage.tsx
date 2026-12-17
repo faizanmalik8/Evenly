@@ -18,11 +18,13 @@ import { useUserId } from '@/features/profile/hooks';
 import { formatDate } from '@/lib/dates';
 import { describeError } from '@/lib/queryClient';
 import { useGoBack } from '@/lib/useGoBack';
+import { DeleteGroupSheet } from './DeleteGroupSheet';
 import {
   useGroup,
   useGroupLiveUpdates,
   useLeaveGroup,
   useRegenerateJoinCode,
+  useSetGroupHidden,
   useSetJoinEnabled,
 } from '../hooks';
 import type { Group } from '../types';
@@ -39,7 +41,7 @@ export default function GroupPage() {
   const group = useGroup(id);
   useGroupLiveUpdates(id);
   const goBack = useGoBack('/');
-  const [sheet, setSheet] = useState<'code' | 'leave' | 'archive' | null>(null);
+  const [sheet, setSheet] = useState<'code' | 'leave' | 'archive' | 'delete' | null>(null);
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
   const tab = tabParam === 'members' || tabParam === 'balances' ? tabParam : 'expenses';
@@ -71,6 +73,8 @@ export default function GroupPage() {
                   <p className="rounded-control bg-track px-4 py-3 text-small text-muted">
                     This group is archived. Everything stays readable, but nothing new can be added
                     and the group code no longer works.
+                    {g.members.find((m) => m.user_id === me)?.hidden_at &&
+                      ' It is hidden from your list on Home.'}
                   </p>
                 )}
                 {g.status === 'active' && !g.join_enabled && (
@@ -126,6 +130,13 @@ export default function GroupPage() {
                           Archive group
                         </Button>
                       )}
+                    {g.status === 'archived' && <ArchivedActions group={g} me={me} />}
+                    {g.status === 'archived' &&
+                      g.members.some((m) => m.user_id === me && m.role === 'creator') && (
+                        <Button fullWidth variant="danger" onClick={() => setSheet('delete')}>
+                          Delete group
+                        </Button>
+                      )}
                     <button
                       type="button"
                       onClick={() => setSheet('leave')}
@@ -146,6 +157,11 @@ export default function GroupPage() {
                   open={sheet === 'leave'}
                   onClose={() => setSheet(null)}
                 />
+                <DeleteGroupSheet
+                  group={g}
+                  open={sheet === 'delete'}
+                  onClose={() => setSheet(null)}
+                />
               </>
             ) : (
               <GroupNotFound />
@@ -153,6 +169,25 @@ export default function GroupPage() {
           }
         </QueryBoundary>
       </main>
+    </>
+  );
+}
+
+/** Any member can hide an archived group from their own Home list, or show it again. */
+function ArchivedActions({ group, me }: { group: Group; me: string }) {
+  const hide = useSetGroupHidden(group.id);
+  const hidden = !!group.members.find((m) => m.user_id === me)?.hidden_at;
+  return (
+    <>
+      {hide.isError && <FormMessage>{describeError(hide.error)}</FormMessage>}
+      <Button
+        fullWidth
+        variant="secondary"
+        loading={hide.isPending}
+        onClick={() => hide.mutate(!hidden)}
+      >
+        {hidden ? 'Show in my list' : 'Hide from my list'}
+      </Button>
     </>
   );
 }

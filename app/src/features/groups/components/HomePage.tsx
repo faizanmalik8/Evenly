@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppHeader, Avatar, AvatarStack, EmptyState, Icon, QueryBoundary } from '@/components/ui';
 import { myLines, myStatus, type MyStatus } from '@/features/payments/balances';
@@ -32,8 +33,12 @@ function CreateJoinButtons({ stacked = false }: { stacked?: boolean }) {
  * Figma "Home": greeting, what you owe and are owed overall (E7), payments waiting for your
  * answer, Create/Join, and your groups with your own status in each (NOTES 2026-12-13).
  */
+/** I hid this archived group from my own list (NOTES 2026-12-18). */
+const isHidden = (g: Group, me: string) => !!g.members.find((m) => m.user_id === me)?.hidden_at;
+
 export default function HomePage() {
   const userId = useUserId();
+  const [showHidden, setShowHidden] = useState(false);
   const profile = useMyProfile(userId);
   const groups = useMyGroups();
   const overview = useMyOverview();
@@ -69,32 +74,46 @@ export default function HomePage() {
             />
           }
         >
-          {(list) => (
+          {(all) => (
             <>
-              <Summary pairs={pairs} waiting={waiting} me={userId} groups={list} />
+              <Summary pairs={pairs} waiting={waiting} me={userId} groups={all} />
               <CreateJoinButtons />
               <section aria-labelledby="your-groups" className="flex flex-col gap-3">
                 <h2 id="your-groups" className="text-heading font-semibold">
                   Your groups
                 </h2>
                 <ul className="flex flex-col gap-3">
-                  {list.map((g) => (
-                    <li key={g.id}>
-                      <GroupCard
-                        group={g}
-                        status={
-                          overview.balances.data && overview.waiting.data
-                            ? myStatus(
-                                pairs.filter((p) => p.group_id === g.id),
-                                waiting.filter((p) => p.group_id === g.id),
-                                userId,
-                              )
-                            : null
-                        }
-                      />
-                    </li>
-                  ))}
+                  {all
+                    .filter((g) => showHidden || !isHidden(g, userId))
+                    .map((g) => (
+                      <li key={g.id}>
+                        <GroupCard
+                          group={g}
+                          status={
+                            overview.balances.data && overview.waiting.data
+                              ? myStatus(
+                                  pairs.filter((p) => p.group_id === g.id),
+                                  waiting.filter((p) => p.group_id === g.id),
+                                  userId,
+                                )
+                              : null
+                          }
+                        />
+                      </li>
+                    ))}
                 </ul>
+                {all.some((g) => isHidden(g, userId)) && (
+                  <button
+                    type="button"
+                    aria-pressed={showHidden}
+                    onClick={() => setShowHidden((v) => !v)}
+                    className="mx-auto min-h-11 px-4 text-body font-semibold text-primary"
+                  >
+                    {showHidden
+                      ? 'Hide hidden groups'
+                      : `Show hidden groups (${all.filter((g) => isHidden(g, userId)).length})`}
+                  </button>
+                )}
               </section>
             </>
           )}
