@@ -411,7 +411,7 @@ Name
 	Insert notifications rows for each event (Phase 6 part A): notify_member_joined (group_members), notify_expense_added (expense_history 'created'), notify_change_requested (expense_change_approvals), notify_change_decided (expense_change_requests), notify_payment (payments). The person who caused an event is not notified. mark_notifications_read(ids or null for all) is how a user marks read
 	send_overdue_reminders()
 	pg_cron job, daily
-	Creates reminders for balances open longer than the set number of days
+	Creates reminders for balances open longer than the set number of days (Phase 6 part C, migration 20261217140000): the person who owes a funder in a group is reminded once the oldest bill not covered by confirmed payments was added 3+ days ago, then every 7 days, never while their I paid to that funder waits; archived groups skipped. pg_cron job 'evenly-overdue-reminders' daily at 13:00 UTC (18:00 PKT). send_overdue_reminders(0) treats today's bills as overdue, for testing
 	register_device_token(token, platform) / remove_device_token(token)
 	Functions (security definer)
 	Save or forget this device for push (Phase 6 part B)

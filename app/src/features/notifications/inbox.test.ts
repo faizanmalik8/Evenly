@@ -12,6 +12,10 @@ describe('notificationLink', () => {
     expect(notificationLink({ data: { url: `/groups/${G}/expenses/${E}` } })).toBe(
       `/groups/${G}/expenses/${E}`,
     );
+    // overdue reminders open the Pay screen for that funder
+    expect(notificationLink({ data: { url: `/groups/${G}/pay/${E}` } })).toBe(
+      `/groups/${G}/pay/${E}`,
+    );
   });
 
   it('never follows other links', () => {
