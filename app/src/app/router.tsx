@@ -18,6 +18,7 @@ const ResetPasswordPage = lazy(() => import('@/features/auth/components/ResetPas
 const SetupPage = lazy(() => import('@/features/profile/components/SetupPage'));
 const HomePage = lazy(() => import('@/features/groups/components/HomePage'));
 const InboxPage = lazy(() => import('@/features/notifications/components/InboxPage'));
+const SpendingPage = lazy(() => import('@/features/spending/components/SpendingPage'));
 const CreateGroupPage = lazy(() => import('@/features/groups/components/CreateGroupPage'));
 const GroupReadyPage = lazy(() => import('@/features/groups/components/GroupReadyPage'));
 const JoinGroupPage = lazy(() => import('@/features/groups/components/JoinGroupPage'));
@@ -80,6 +81,7 @@ const appRoutes: RouteObject[] = envResult.ok
                 element: <TabsLayout />,
                 children: [
                   { path: '/', element: <HomePage /> },
+                  { path: '/spending', element: <SpendingPage /> },
                   { path: '/inbox', element: <InboxPage /> },
                   { path: '/profile', element: <ProfilePage /> },
                 ],
