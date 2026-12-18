@@ -72,6 +72,13 @@ npm run db:push
 
 `db:link` asks for the database password (Supabase dashboard → Project Settings → Database). It is stored by the CLI on your machine, not in the repo.
 
+## Deploying (Vercel)
+
+- Import the GitHub repo in Vercel. **Root Directory: `app`**, Framework Preset: **Vite**, build settings on default.
+- Add the `VITE_...` values from `app/.env.local` as Environment Variables (public keys only, never the service role key).
+- Every push to `main` deploys to production; other branches get preview links. `app/vercel.json` sends every app path (like `/join/ABC123`) to the app.
+- In Supabase, Authentication -> URL Configuration: set **Site URL** to the Vercel address and add `https://<address>/**` to Redirect URLs.
+
 ## Project layout
 
 ```
