@@ -4,6 +4,7 @@ import { LoadingState } from '@/components/ui';
 import { envResult } from '@/lib/env';
 import { AppLayout } from './AppLayout';
 import { EnvErrorScreen } from './EnvErrorScreen';
+import { RouteErrorScreen } from './RouteErrorScreen';
 import { Providers } from './Providers';
 import { RouteGuard, type RouteAccess, type RouteHandle } from './RouteGuard';
 import { TabsLayout } from './TabsLayout';
@@ -57,6 +58,7 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
 const appRoutes: RouteObject[] = envResult.ok
   ? [
       {
+        errorElement: <RouteErrorScreen />,
         element: (
           <Providers>
             <AppLayout />

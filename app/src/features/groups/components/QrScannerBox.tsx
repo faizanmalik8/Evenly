@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui';
 import { cn } from '@/lib/cn';
-
-type ScannerState = 'idle' | 'starting' | 'scanning' | 'denied' | 'no-camera' | 'failed';
+import { isStaleVersionError, reloadForNewVersion } from '@/lib/staleVersion';
+import { scannerProblem, type ScannerState } from './scannerProblem';
 
 type Scanner = { stop: () => void; destroy: () => void };
 
@@ -16,6 +16,8 @@ export function QrScannerBox({ onResult }: { onResult: (text: string) => void })
   const scannerRef = useRef<Scanner | null>(null);
   const onResultRef = useRef(onResult);
   const [state, setState] = useState<ScannerState>('idle');
+  /** The browser's own error name, shown small so a bug report can say exactly what failed. */
+  const [detail, setDetail] = useState('');
 
   useEffect(() => {
     onResultRef.current = onResult;
@@ -33,6 +35,7 @@ export function QrScannerBox({ onResult }: { onResult: (text: string) => void })
     const video = videoRef.current;
     if (!video) return;
     setState('starting');
+    setDetail('');
     try {
       const { default: QrScanner } = await import('qr-scanner');
       if (!(await QrScanner.hasCamera())) {
@@ -53,8 +56,9 @@ export function QrScannerBox({ onResult }: { onResult: (text: string) => void })
       await scanner.start();
       setState('scanning');
     } catch (e) {
-      const text = String(e instanceof Error ? e.name + e.message : e);
-      setState(/NotAllowed|denied|permission/i.test(text) ? 'denied' : 'failed');
+      setState(scannerProblem(e));
+      setDetail(e instanceof Error ? e.name || e.message : String(e));
+      if (isStaleVersionError(e) && !reloadForNewVersion()) setState('failed');
     }
   }
 
@@ -69,6 +73,9 @@ export function QrScannerBox({ onResult }: { onResult: (text: string) => void })
     scanning: 'Point the camera at the group QR code',
     denied: 'Camera access is blocked. Allow it in your browser settings, or paste the ID below.',
     'no-camera': 'No camera found on this device. Paste the ID below.',
+    busy: 'The camera is busy in another app. Close that app, then try again.',
+    insecure: 'The camera only works on the https:// address of Evenly. Paste the ID below.',
+    updating: 'Getting the latest version of Evenly…',
     failed: "Couldn't start the camera. Paste the ID below instead.",
   };
 
@@ -106,6 +113,9 @@ export function QrScannerBox({ onResult }: { onResult: (text: string) => void })
       </div>
       <p role="status" className="relative text-small text-white/80">
         {message[state]}
+        {state === 'failed' && detail && (
+          <span className="mt-1 block text-caption text-white/60">Error: {detail}</span>
+        )}
       </p>
       {state === 'scanning' ? (
         <button
@@ -116,7 +126,8 @@ export function QrScannerBox({ onResult }: { onResult: (text: string) => void })
           Stop camera
         </button>
       ) : (
-        state !== 'no-camera' && (
+        state !== 'no-camera' &&
+        state !== 'updating' && (
           <button
             type="button"
             onClick={() => void start()}
