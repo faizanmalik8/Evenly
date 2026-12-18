@@ -18,7 +18,11 @@ cleanupOutdatedCaches();
 if (import.meta.env.PROD) {
   registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html')));
 }
-void self.skipWaiting();
+// A new version waits (so pages still running the old one keep their files) until the app
+// says it's a good moment to switch: src/lib/appUpdate.ts sends SKIP_WAITING.
+self.addEventListener('message', (event) => {
+  if ((event.data as { type?: string } | null)?.type === 'SKIP_WAITING') void self.skipWaiting();
+});
 clientsClaim();
 
 self.addEventListener('push', (event) => {
