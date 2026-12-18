@@ -16,6 +16,9 @@ let profile: {
 
 vi.mock('./authContext', () => ({ useAuth: () => auth }));
 vi.mock('@/features/profile/hooks', () => ({ useMyProfile: () => profile }));
+const prefetched: string[] = [];
+vi.mock('./prefetch', () => ({ prefetchHome: (_qc: unknown, me: string) => prefetched.push(me) }));
+vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }));
 
 const signedIn = {
   status: 'signedIn',
@@ -126,6 +129,8 @@ describe('RouteGuard', () => {
     auth = signedIn;
     renderAt('/profile');
     expect(await screen.findByText('profile screen')).toBeInTheDocument();
+    // Home's data starts loading together with the profile check
+    expect(prefetched).toContain('u1');
   });
 
   it("shows 'any' screens in every state", async () => {

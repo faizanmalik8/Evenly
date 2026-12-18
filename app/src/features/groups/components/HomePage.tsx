@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { prefetchGroup } from '@/app/prefetch';
 import { Link } from 'react-router-dom';
 import { AppHeader, Avatar, AvatarStack, EmptyState, Icon, QueryBoundary } from '@/components/ui';
 import { myLines, myStatus, type MyStatus } from '@/features/payments/balances';
@@ -48,14 +50,26 @@ function CreateJoinButtons({ stacked = false }: { stacked?: boolean }) {
  * Figma "Home": greeting, what you owe and are owed overall (E7), payments waiting for your
  * answer, Create/Join, and your groups with your own status in each (NOTES 2026-12-13).
  */
+/** Groups whose bills and balances are loaded ahead, so opening one is instant. */
+const PREFETCH_GROUPS = 6;
+
 /** I hid this archived group from my own list (NOTES 2026-12-18). */
 const isHidden = (g: Group, me: string) => !!g.members.find((m) => m.user_id === me)?.hidden_at;
 
 export default function HomePage() {
   const userId = useUserId();
-  const [showHidden, setShowHidden] = useState(false);
-  const profile = useMyProfile(userId);
   const groups = useMyGroups();
+  const [showHidden, setShowHidden] = useState(false);
+  const qc = useQueryClient();
+  const firstGroups = (groups.data ?? [])
+    .filter((g) => !isHidden(g, userId))
+    .slice(0, PREFETCH_GROUPS)
+    .map((g) => g.id)
+    .join(',');
+  useEffect(() => {
+    if (firstGroups) for (const id of firstGroups.split(',')) prefetchGroup(qc, id);
+  }, [qc, firstGroups]);
+  const profile = useMyProfile(userId);
   const overview = useMyOverview();
   const pairs = overview.balances.data ?? [];
   const waiting = overview.waiting.data ?? [];

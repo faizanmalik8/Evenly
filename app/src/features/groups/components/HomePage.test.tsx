@@ -36,6 +36,11 @@ vi.mock('@/features/profile/hooks', () => ({
 vi.mock('@/features/payments/hooks', () => ({
   useMyOverview: () => ({ balances: ok([]), waiting: ok([]) }),
 }));
+const prefetched: string[] = [];
+vi.mock('@/app/prefetch', () => ({
+  prefetchGroup: (_qc: unknown, id: string) => prefetched.push(id),
+}));
+vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }));
 vi.mock('../hooks', () => ({
   useMyGroups: () =>
     ok([
@@ -57,5 +62,7 @@ describe('Home: hidden groups', () => {
     expect(screen.getByText('Murree Trip')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Hide hidden groups' }));
     expect(screen.queryByText('Murree Trip')).not.toBeInTheDocument();
+    // the visible group's bills and balances are loaded ahead; the hidden one is not
+    expect([...new Set(prefetched)]).toEqual(['g1']);
   });
 });

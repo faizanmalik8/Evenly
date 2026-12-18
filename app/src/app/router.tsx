@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-do
 import { LoadingState } from '@/components/ui';
 import { envResult } from '@/lib/env';
 import { AppLayout } from './AppLayout';
+import { lazyScreen } from './lazyScreen';
 import { EnvErrorScreen } from './EnvErrorScreen';
 import { RouteErrorScreen } from './RouteErrorScreen';
 import { Providers } from './Providers';
@@ -10,32 +11,43 @@ import { RouteGuard, type RouteAccess, type RouteHandle } from './RouteGuard';
 import { TabsLayout } from './TabsLayout';
 
 // Every screen is loaded on demand to keep the first load small.
+// Dev only: plain lazy, so the live app never preloads it.
 const DesignPage = lazy(() => import('@/dev/DesignPage'));
-const WelcomePage = lazy(() => import('@/features/auth/components/WelcomePage'));
-const SignUpPage = lazy(() => import('@/features/auth/components/SignUpPage'));
-const LogInPage = lazy(() => import('@/features/auth/components/LogInPage'));
-const ForgotPasswordPage = lazy(() => import('@/features/auth/components/ForgotPasswordPage'));
-const ResetPasswordPage = lazy(() => import('@/features/auth/components/ResetPasswordPage'));
-const SetupPage = lazy(() => import('@/features/profile/components/SetupPage'));
-const HomePage = lazy(() => import('@/features/groups/components/HomePage'));
-const InboxPage = lazy(() => import('@/features/notifications/components/InboxPage'));
-const SpendingPage = lazy(() => import('@/features/spending/components/SpendingPage'));
-const PersonalExpensePage = lazy(
+const WelcomePage = lazyScreen(() => import('@/features/auth/components/WelcomePage'));
+const SignUpPage = lazyScreen(() => import('@/features/auth/components/SignUpPage'));
+const LogInPage = lazyScreen(() => import('@/features/auth/components/LogInPage'));
+const ForgotPasswordPage = lazyScreen(
+  () => import('@/features/auth/components/ForgotPasswordPage'),
+);
+const ResetPasswordPage = lazyScreen(() => import('@/features/auth/components/ResetPasswordPage'));
+const SetupPage = lazyScreen(() => import('@/features/profile/components/SetupPage'));
+const HomePage = lazyScreen(() => import('@/features/groups/components/HomePage'));
+const InboxPage = lazyScreen(() => import('@/features/notifications/components/InboxPage'));
+const SpendingPage = lazyScreen(() => import('@/features/spending/components/SpendingPage'));
+const PersonalExpensePage = lazyScreen(
   () => import('@/features/spending/components/PersonalExpensePage'),
 );
-const CreateGroupPage = lazy(() => import('@/features/groups/components/CreateGroupPage'));
-const GroupReadyPage = lazy(() => import('@/features/groups/components/GroupReadyPage'));
-const JoinGroupPage = lazy(() => import('@/features/groups/components/JoinGroupPage'));
-const GroupPage = lazy(() => import('@/features/groups/components/GroupPage'));
-const AddExpensePage = lazy(() => import('@/features/expenses/components/AddExpensePage'));
-const ExpenseDetailPage = lazy(() => import('@/features/expenses/components/ExpenseDetailPage'));
-const EditExpensePage = lazy(() => import('@/features/expenses/components/EditExpensePage'));
-const PayPage = lazy(() => import('@/features/payments/components/PayPage'));
-const ProfilePage = lazy(() => import('@/features/profile/components/ProfilePage'));
-const AccountSettingsPage = lazy(() => import('@/features/profile/components/AccountSettingsPage'));
-const ChangePasswordPage = lazy(() => import('@/features/profile/components/ChangePasswordPage'));
-const PaymentMethodsPage = lazy(() => import('@/features/profile/components/PaymentMethodsPage'));
-const PaymentMethodFormPage = lazy(
+const CreateGroupPage = lazyScreen(() => import('@/features/groups/components/CreateGroupPage'));
+const GroupReadyPage = lazyScreen(() => import('@/features/groups/components/GroupReadyPage'));
+const JoinGroupPage = lazyScreen(() => import('@/features/groups/components/JoinGroupPage'));
+const GroupPage = lazyScreen(() => import('@/features/groups/components/GroupPage'));
+const AddExpensePage = lazyScreen(() => import('@/features/expenses/components/AddExpensePage'));
+const ExpenseDetailPage = lazyScreen(
+  () => import('@/features/expenses/components/ExpenseDetailPage'),
+);
+const EditExpensePage = lazyScreen(() => import('@/features/expenses/components/EditExpensePage'));
+const PayPage = lazyScreen(() => import('@/features/payments/components/PayPage'));
+const ProfilePage = lazyScreen(() => import('@/features/profile/components/ProfilePage'));
+const AccountSettingsPage = lazyScreen(
+  () => import('@/features/profile/components/AccountSettingsPage'),
+);
+const ChangePasswordPage = lazyScreen(
+  () => import('@/features/profile/components/ChangePasswordPage'),
+);
+const PaymentMethodsPage = lazyScreen(
+  () => import('@/features/profile/components/PaymentMethodsPage'),
+);
+const PaymentMethodFormPage = lazyScreen(
   () => import('@/features/profile/components/PaymentMethodFormPage'),
 );
 

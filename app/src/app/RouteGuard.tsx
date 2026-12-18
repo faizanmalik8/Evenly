@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import { Navigate, Outlet, useLocation, useMatches } from 'react-router-dom';
 import { ErrorState, LoadingState } from '@/components/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { useMyProfile } from '@/features/profile/hooks';
+import { prefetchHome } from './prefetch';
 import { describeError } from '@/lib/queryClient';
 import { useAuth } from './authContext';
 
@@ -49,6 +51,12 @@ export function RouteGuard() {
   const profile = useMyProfile(
     needsProfile && auth.status === 'signedIn' ? auth.session.user.id : undefined,
   );
+
+  const qc = useQueryClient();
+  const signedInId = auth.status === 'signedIn' ? auth.session.user.id : null;
+  useEffect(() => {
+    if (signedInId) prefetchHome(qc, signedInId);
+  }, [qc, signedInId]);
 
   const path = location.pathname + location.search;
   const remember = auth.status === 'signedOut' && (access === 'protected' || access === 'setup');

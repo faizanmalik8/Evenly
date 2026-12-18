@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { getSupabase } from '@/lib/supabase';
 import {
   createGroup,
@@ -19,8 +19,21 @@ export const groupKeys = {
   one: (id: string) => ['groups', 'one', id] as const,
 };
 
+/** My groups. The list has every column a group's page needs, so it fills those entries too. */
+export function myGroupsQuery(qc: QueryClient) {
+  return {
+    queryKey: groupKeys.mine(),
+    queryFn: async () => {
+      const list = await fetchMyGroups();
+      for (const g of list) qc.setQueryData(groupKeys.one(g.id), g);
+      return list;
+    },
+  };
+}
+
 export function useMyGroups() {
-  return useQuery({ queryKey: groupKeys.mine(), queryFn: fetchMyGroups });
+  const qc = useQueryClient();
+  return useQuery(myGroupsQuery(qc));
 }
 
 export function useGroup(id: string) {
