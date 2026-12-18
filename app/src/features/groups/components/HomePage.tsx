@@ -11,17 +11,32 @@ import emptyGroups from '@/assets/illustrations/empty-groups.svg';
 import { useMyGroups } from '../hooks';
 import type { Group } from '../types';
 
+// min-h, not only h: in the stacked (column) layout flex-1 would otherwise squash them to 20px.
 const actionBase =
-  'inline-flex h-[52px] flex-1 items-center justify-center gap-2 rounded-control px-4 text-button font-semibold transition-colors';
+  'inline-flex min-h-[52px] items-center justify-center gap-2 rounded-control px-4 text-button font-semibold transition-colors';
 
 function CreateJoinButtons({ stacked = false }: { stacked?: boolean }) {
   return (
     <div className={cn('flex gap-3', stacked && 'flex-col')}>
-      <Link to="/groups/new" className={cn(actionBase, 'bg-primary text-white hover:bg-[#0d6b64]')}>
+      <Link
+        to="/groups/new"
+        className={cn(
+          actionBase,
+          stacked ? 'w-full' : 'flex-1',
+          'bg-primary text-white hover:bg-[#0d6b64]',
+        )}
+      >
         <Icon name="add" size={20} />
         Create group
       </Link>
-      <Link to="/join" className={cn(actionBase, 'bg-accent text-ink hover:bg-[#ea6a10]')}>
+      <Link
+        to="/join"
+        className={cn(
+          actionBase,
+          stacked ? 'w-full' : 'flex-1',
+          'bg-accent text-ink hover:bg-[#ea6a10]',
+        )}
+      >
         <Icon name="qrScanner" size={20} />
         Join group
       </Link>
