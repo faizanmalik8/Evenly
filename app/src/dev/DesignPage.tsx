@@ -19,6 +19,7 @@ import {
 } from '@/components/ui';
 import { icons, type IconName } from '@/components/ui/icons';
 import emptyGroups from '@/assets/illustrations/empty-groups.svg';
+import { QrScannerBox } from '@/features/groups/components/QrScannerBox';
 
 /**
  * /dev/design: every design-system component, for checking against Figma.
@@ -264,6 +265,10 @@ export default function DesignPage() {
             </div>
           ))}
         </div>
+      </Section>
+
+      <Section title="QR scanner (Join group)">
+        <QrScannerBox onResult={(text) => window.alert(`Scanned: ${text}`)} />
       </Section>
 
       <div className="fixed inset-x-0 bottom-0 mx-auto max-w-app">

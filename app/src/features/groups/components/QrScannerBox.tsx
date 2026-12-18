@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui';
+import { cn } from '@/lib/cn';
 
 type ScannerState = 'idle' | 'starting' | 'scanning' | 'denied' | 'no-camera' | 'failed';
 
@@ -73,12 +74,20 @@ export function QrScannerBox({ onResult }: { onResult: (text: string) => void })
 
   return (
     <div className="relative flex h-[280px] flex-col items-center justify-center gap-4 overflow-hidden rounded-card bg-ink px-6 text-center">
+      {/*
+        The video must never be display:none or visibility:hidden. If it is when the scanner
+        starts, qr-scanner "fixes" it for Safari by forcing width 0, height 0 and opacity 0 on
+        the element for good, so the camera runs but nobody sees it (black box). Only fade it.
+      */}
       <video
         ref={videoRef}
         muted
         playsInline
         aria-hidden="true"
-        className={state === 'scanning' ? 'absolute inset-0 size-full object-cover' : 'hidden'}
+        className={cn(
+          'absolute inset-0 size-full object-cover transition-opacity',
+          state === 'scanning' ? 'opacity-100' : 'opacity-0',
+        )}
       />
       <div aria-hidden="true" className="relative size-[190px]">
         {[
