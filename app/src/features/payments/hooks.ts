@@ -7,6 +7,7 @@ import {
   cancelPayment,
   fetchGroupBalances,
   fetchGroupPayments,
+  fetchGroupSummary,
   fetchMyBalances,
   fetchMyWaitingPayments,
   recordPayment,
@@ -17,6 +18,7 @@ export const paymentKeys = {
   all: ['payments'] as const,
   balances: (groupId: string) => ['payments', 'balances', groupId] as const,
   list: (groupId: string) => ['payments', 'list', groupId] as const,
+  summary: (groupId: string) => ['payments', 'summary', groupId] as const,
   myBalances: (me: string) => ['payments', 'my-balances', me] as const,
   myWaiting: (me: string) => ['payments', 'my-waiting', me] as const,
 };
@@ -25,6 +27,14 @@ export function useGroupBalances(groupId: string) {
   return useQuery({
     queryKey: paymentKeys.balances(groupId),
     queryFn: () => fetchGroupBalances(groupId),
+  });
+}
+
+/** Group total pending, payment counts and my Simplify steps (NOTES 2026-12-19). */
+export function useGroupSummary(groupId: string) {
+  return useQuery({
+    queryKey: paymentKeys.summary(groupId),
+    queryFn: () => fetchGroupSummary(groupId),
   });
 }
 
@@ -40,7 +50,7 @@ export function useMyOverview() {
   const me = useUserId();
   const balances = useQuery({
     queryKey: paymentKeys.myBalances(me),
-    queryFn: () => fetchMyBalances(me),
+    queryFn: fetchMyBalances,
     enabled: !!me,
   });
   const waiting = useQuery({

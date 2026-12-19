@@ -12,13 +12,17 @@ import {
 } from '@/components/ui';
 import { fullName } from '@/features/expenses/people';
 import type { Group } from '@/features/groups/types';
-import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/dates';
 import { formatRs } from '@/lib/money';
 import { describeError } from '@/lib/queryClient';
-import { memberNets, memberStatus, myLines, waitingTo } from '../balances';
-import { currentPaymentCount } from '../simplify';
-import { useCancelPayment, useGroupBalances, useGroupPayments, useRespondPayment } from '../hooks';
+import { myLines, waitingTo } from '../balances';
+import {
+  useCancelPayment,
+  useGroupBalances,
+  useGroupPayments,
+  useGroupSummary,
+  useRespondPayment,
+} from '../hooks';
 import type { PairBalance, Payment } from '../types';
 import { PaymentChip, PersonAvatar } from './parts';
 import { SimplifySheet } from './SimplifySheet';
@@ -26,7 +30,8 @@ import { RemindOnWhatsApp } from './WhatsApp';
 
 /**
  * Group "Balances" tab (C7, E1, E4, E5, E7): what I owe with a Pay button, payments waiting for
- * my answer, what I'm owed, everyone's status, and the group's payments. Updates live.
+ * my answer, what I'm owed, and my payments. Updates live. Private (NOTES 2026-12-19): each person
+ * sees only their own lines and payments; a funder sees everyone who owes them.
  */
 export function BalancesTab({ group, me }: { group: Group; me: string }) {
   const balances = useGroupBalances(group.id);
@@ -65,10 +70,9 @@ function Balances({
   const name = (u: string) => (u === me ? 'You' : fullName(group, u));
   const { owe, owed } = myLines(pairs, me);
   const toAnswer = payments.filter((p) => p.status === 'pending' && p.receiver_id === me);
-  const nets = memberNets(pairs);
   const active = group.status === 'active';
+  const summary = useGroupSummary(group.id);
   const [simplifying, setSimplifying] = useState(false);
-  const openPairs = currentPaymentCount(pairs);
 
   if (pairs.every((p) => p.a_owes_b === 0) && payments.length === 0) {
     return (
@@ -82,16 +86,16 @@ function Balances({
 
   return (
     <div className="flex flex-col gap-5">
-      {openPairs >= 2 && (
+      {summary.data && summary.data.open_pairs >= 2 && (
         <Button fullWidth variant="secondary" onClick={() => setSimplifying(true)}>
           Simplify: see the fewest payments
         </Button>
       )}
-      {simplifying && (
+      {simplifying && summary.data && (
         <SimplifySheet
           open
           onClose={() => setSimplifying(false)}
-          pairs={pairs}
+          summary={summary.data}
           name={name}
           me={me}
         />
@@ -170,31 +174,10 @@ function Balances({
         )}
       </section>
 
-      <section aria-labelledby="everyone-heading" className="flex flex-col gap-2">
-        <h2 id="everyone-heading" className="text-heading font-semibold">
-          Everyone
-        </h2>
-        <ListGroup>
-          {group.members.map((m) => {
-            const net = nets.get(m.user_id) ?? 0;
-            const s = memberStatus(net, payments, m.user_id);
-            return (
-              <div key={m.user_id} className="flex items-center gap-3 px-4 py-3">
-                <PersonAvatar id={m.user_id} name={name(m.user_id)} />
-                <p className="min-w-0 flex-1 truncate text-heading font-medium">
-                  {m.user_id === me ? `${fullName(group, me)} (You)` : name(m.user_id)}
-                </p>
-                <MemberChip status={s} net={net} />
-              </div>
-            );
-          })}
-        </ListGroup>
-      </section>
-
       {payments.length > 0 && (
         <section aria-labelledby="payments-heading" className="flex flex-col gap-2">
           <h2 id="payments-heading" className="text-heading font-semibold">
-            Payments
+            Your payments
           </h2>
           <ListGroup>
             {payments.map((p) => (
@@ -204,34 +187,6 @@ function Balances({
         </section>
       )}
     </div>
-  );
-}
-
-const MEMBER_LOOK = {
-  owes: 'bg-pending-bg text-pending',
-  waiting: 'bg-waiting-bg text-waiting',
-  owed: 'bg-confirmed-bg text-confirmed',
-  settled: 'bg-track text-muted',
-} as const;
-
-function MemberChip({ status, net }: { status: keyof typeof MEMBER_LOOK; net: number }) {
-  const word =
-    status === 'owes'
-      ? `Owes ${formatRs(-net)}`
-      : status === 'owed'
-        ? `Gets back ${formatRs(net)}`
-        : status === 'waiting'
-          ? 'Paid, waiting'
-          : 'Settled';
-  return (
-    <span
-      className={cn(
-        'inline-flex shrink-0 items-center rounded-full px-3 py-1 text-label font-semibold whitespace-nowrap',
-        MEMBER_LOOK[status],
-      )}
-    >
-      {word}
-    </span>
   );
 }
 

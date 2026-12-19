@@ -1,30 +1,29 @@
 import { Button, ListGroup, Sheet } from '@/components/ui';
 import { InfoNote } from '@/features/expenses/components/parts';
 import { formatRs } from '@/lib/money';
-import { currentPaymentCount, simplifyPairs } from '../simplify';
-import type { PairBalance } from '../types';
+import type { GroupSummary } from '../types';
 import { PersonAvatar } from './parts';
 
 /**
  * E6 "Simplify" (Figma "Simplify preview"): the fewest payments that would settle the group.
- * Preview only (NOTES 2026-12-13): balances and the Pay buttons don't change.
+ * The server works it out for the whole group and returns only the steps that include me
+ * (NOTES 2026-12-19). Preview only (NOTES 2026-12-13): balances and the Pay buttons don't change.
  */
 export function SimplifySheet({
   open,
   onClose,
-  pairs,
+  summary,
   name,
   me,
 }: {
   open: boolean;
   onClose: () => void;
-  pairs: PairBalance[];
+  summary: GroupSummary;
   name: (userId: string) => string;
   me: string;
 }) {
-  const transfers = simplifyPairs(pairs);
-  const now = currentPaymentCount(pairs);
-  const fewer = transfers.length < now;
+  const { open_pairs: now, step_count: steps, my_steps: mine } = summary;
+  const fewer = steps < now;
 
   return (
     <Sheet
@@ -33,30 +32,41 @@ export function SimplifySheet({
       title="Simplify payments"
       description={
         fewer
-          ? `${now} payments settle the group today. These ${transfers.length} would settle it too.`
-          : 'The group is already as simple as it can be.'
+          ? `${now} payments settle the group today. ${steps} would settle it too. Your part:`
+          : 'The group is already as simple as it can be. Your part:'
       }
     >
-      {transfers.length > 0 && (
+      {mine.length > 0 ? (
         <ListGroup>
-          {transfers.map((t) => (
-            <div key={`${t.from}-${t.to}`} className="flex items-center gap-3 px-4 py-3">
-              <PersonAvatar id={t.from} name={name(t.from)} />
-              <p className="min-w-0 flex-1 text-body">
-                <span className="font-semibold">{name(t.from)}</span>{' '}
-                {t.from === me ? 'pay' : 'pays'}{' '}
-                <span className="font-semibold">{t.to === me ? 'you' : name(t.to)}</span>
-              </p>
-              <span className="shrink-0 text-body font-semibold tabular-nums">
-                {formatRs(t.amount)}
-              </span>
-            </div>
-          ))}
+          {mine.map((t) => {
+            const other = t.from === me ? t.to : t.from;
+            return (
+              <div key={`${t.from}-${t.to}`} className="flex items-center gap-3 px-4 py-3">
+                <PersonAvatar id={other} name={name(other)} />
+                <p className="min-w-0 flex-1 text-body">
+                  {t.from === me ? (
+                    <>
+                      You pay <span className="font-semibold">{name(t.to)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold">{name(t.from)}</span> pays you
+                    </>
+                  )}
+                </p>
+                <span className="shrink-0 text-body font-semibold tabular-nums">
+                  {formatRs(t.amount)}
+                </span>
+              </div>
+            );
+          })}
         </ListGroup>
+      ) : (
+        <p className="text-small text-muted">You don't pay or get anything in this plan.</p>
       )}
       <InfoNote>
         This is a preview only. Nothing changes: balances and the Pay buttons still follow who paid
-        each bill.
+        each bill. You see only the payments you are part of.
       </InfoNote>
       <Button fullWidth variant="secondary" onClick={onClose}>
         Close

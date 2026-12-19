@@ -34,21 +34,6 @@ export function myLines(pairs: PairBalance[], me: string): { owe: Line[]; owed: 
   return { owe: owe.sort(byAmount), owed: owed.sort(byAmount) };
 }
 
-/** Each person's overall position in a group: positive = is owed, negative = owes. */
-export function memberNets(pairs: PairBalance[]): Map<string, number> {
-  const net = new Map<string, number>();
-  for (const p of pairs) {
-    net.set(p.user_a, (net.get(p.user_a) ?? 0) - p.a_owes_b);
-    net.set(p.user_b, (net.get(p.user_b) ?? 0) + p.a_owes_b);
-  }
-  return net;
-}
-
-/** E7 "Total pending": everything still owed between people in the group. */
-export function totalPending(pairs: PairBalance[]): number {
-  return pairs.reduce((sum, p) => sum + Math.abs(p.a_owes_b), 0);
-}
-
 /** Sum of my payments to `receiver` that are still waiting. */
 export function waitingTo(payments: Payment[], me: string, receiver: string): number {
   return payments
@@ -83,16 +68,4 @@ export function myStatus(pairs: PairBalance[], payments: Payment[], me: string):
   if (oweTotal > 0) return { kind: 'owe', amount: oweTotal };
   if (owedTotal > 0) return { kind: 'owed', amount: owedTotal };
   return { kind: 'settled', amount: 0 };
-}
-
-/** A member's chip on the Balances tab (C7): owes, waiting, gets back, or settled. */
-export function memberStatus(
-  net: number,
-  payments: Payment[],
-  userId: string,
-): 'owes' | 'waiting' | 'owed' | 'settled' {
-  if (payments.some((p) => p.status === 'pending' && p.payer_id === userId)) return 'waiting';
-  if (net < 0) return 'owes';
-  if (net > 0) return 'owed';
-  return 'settled';
 }

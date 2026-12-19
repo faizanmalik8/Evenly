@@ -221,7 +221,10 @@ function Detail({
             ))}
           </ListCard>
         )}
-        {e.debts.length > 0 && <ShareBillOnWhatsApp group={group} expense={e} />}
+        {/* Only someone this bill pays back (a funder) can send it (NOTES 2026-12-19). */}
+        {e.debts.some((d) => d.creditor_id === me) && (
+          <ShareBillOnWhatsApp group={group} expense={e} />
+        )}
       </section>
       {e.status === 'locked' && (
         <p className="flex items-start gap-2 rounded-control bg-track px-4 py-3 text-small text-muted">

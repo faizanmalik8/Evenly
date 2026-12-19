@@ -1,6 +1,6 @@
 import { ApiError, unwrap } from '@/lib/apiError';
 import { getSupabase } from '@/lib/supabase';
-import type { NewPayment, PairBalance, Payment } from './types';
+import type { GroupSummary, NewPayment, PairBalance, Payment } from './types';
 
 const PAYMENT_SELECT = `id, group_id, payer_id, receiver_id, amount, from_method, to_method, note,
   status, reject_reason, created_at, responded_at`;
@@ -17,37 +17,49 @@ function explainMissing(error: unknown): never {
   throw error;
 }
 
-/** Every pair's balance in a group (members only, by RLS). */
+/** The private-balances functions are missing: that migration has not been applied yet. */
+function explainPrivateMissing(error: unknown): never {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'PGRST202' || code === '42883') {
+    throw new ApiError(
+      'The database needs the latest update. Paste the private balances migration (20261220120000_private_balances.sql) into the Supabase SQL Editor, then retry.',
+      { status: 500, code: String(code) },
+    );
+  }
+  throw error;
+}
+
+/** My pairs in one group (NOTES 2026-12-19: only pairs I am part of). */
 export async function fetchGroupBalances(groupId: string): Promise<PairBalance[]> {
   try {
-    const data = unwrap(
-      await getSupabase()
-        .from('pair_balances')
-        .select('group_id, user_a, user_b, a_owes_b')
-        .eq('group_id', groupId),
-    );
+    const data = unwrap(await getSupabase().rpc('my_pair_balances', { p_group: groupId }));
     return data as PairBalance[];
   } catch (e) {
-    return explainMissing(e);
+    return explainPrivateMissing(e);
   }
 }
 
 /** My pairs in all my groups (Home). */
-export async function fetchMyBalances(me: string): Promise<PairBalance[]> {
+export async function fetchMyBalances(): Promise<PairBalance[]> {
   try {
-    const data = unwrap(
-      await getSupabase()
-        .from('pair_balances')
-        .select('group_id, user_a, user_b, a_owes_b')
-        .or(`user_a.eq.${me},user_b.eq.${me}`),
-    );
+    const data = unwrap(await getSupabase().rpc('my_pair_balances', {}));
     return data as PairBalance[];
   } catch (e) {
-    return explainMissing(e);
+    return explainPrivateMissing(e);
   }
 }
 
-/** A group's payments, newest first. */
+/** Group-wide total pending, payment counts and my Simplify steps, without anyone's lines. */
+export async function fetchGroupSummary(groupId: string): Promise<GroupSummary> {
+  try {
+    const data = unwrap(await getSupabase().rpc('group_balance_summary', { p_group: groupId }));
+    return data as GroupSummary;
+  } catch (e) {
+    return explainPrivateMissing(e);
+  }
+}
+
+/** My payments in a group (sent or received; RLS hides the rest), newest first. */
 export async function fetchGroupPayments(groupId: string): Promise<Payment[]> {
   try {
     const data = unwrap(

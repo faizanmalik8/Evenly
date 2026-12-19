@@ -4,6 +4,7 @@ import { expenseKeys } from '@/features/expenses/hooks';
 import { myGroupsQuery } from '@/features/groups/hooks';
 import {
   fetchGroupBalances,
+  fetchGroupSummary,
   fetchMyBalances,
   fetchMyWaitingPayments,
 } from '@/features/payments/api';
@@ -20,7 +21,7 @@ export function prefetchHome(qc: QueryClient, me: string) {
   void qc.prefetchQuery(myGroupsQuery(qc));
   void qc.prefetchQuery({
     queryKey: paymentKeys.myBalances(me),
-    queryFn: () => fetchMyBalances(me),
+    queryFn: fetchMyBalances,
   });
   void qc.prefetchQuery({
     queryKey: paymentKeys.myWaiting(me),
@@ -42,5 +43,9 @@ export function prefetchGroup(qc: QueryClient, groupId: string) {
   void qc.prefetchQuery({
     queryKey: paymentKeys.balances(groupId),
     queryFn: () => fetchGroupBalances(groupId),
+  });
+  void qc.prefetchQuery({
+    queryKey: paymentKeys.summary(groupId),
+    queryFn: () => fetchGroupSummary(groupId),
   });
 }

@@ -4,8 +4,7 @@ import type { Group } from '@/features/groups/types';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/dates';
 import { formatRs } from '@/lib/money';
-import { totalPending } from '@/features/payments/balances';
-import { useGroupBalances } from '@/features/payments/hooks';
+import { useGroupSummary } from '@/features/payments/hooks';
 import { useGroupExpenses } from '../hooks';
 import type { Expense } from '../types';
 import { myPosition, nameIn } from '../people';
@@ -17,7 +16,7 @@ import { CategoryIcon } from './parts';
  */
 export function ExpensesTab({ group, me }: { group: Group; me: string | undefined }) {
   const expenses = useGroupExpenses(group.id);
-  const balances = useGroupBalances(group.id);
+  const summary = useGroupSummary(group.id);
   const canAdd = group.status === 'active';
 
   return (
@@ -47,7 +46,7 @@ export function ExpensesTab({ group, me }: { group: Group; me: string | undefine
               <div className="text-right">
                 <p className="text-small text-muted">Total pending</p>
                 <p className="text-title font-bold text-owe">
-                  {balances.data ? formatRs(totalPending(balances.data)) : '…'}
+                  {summary.data ? formatRs(summary.data.total_pending) : '…'}
                 </p>
               </div>
             </Card>

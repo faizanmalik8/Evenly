@@ -3,17 +3,19 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Group } from '@/features/groups/types';
-import type { PairBalance, Payment } from '../types';
+import type { GroupSummary, PairBalance, Payment } from '../types';
 import { BalancesTab } from './BalancesTab';
 
 let pairs: PairBalance[] = [];
 let payments: Payment[] = [];
+let summary: GroupSummary = { total_pending: 0, open_pairs: 0, step_count: 0, my_steps: [] };
 const respond = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, error: null };
 const cancel = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, error: null };
 const ok = (data: unknown) => ({ status: 'success', data, isPending: false, isError: false });
 vi.mock('../hooks', () => ({
   useGroupBalances: () => ok(pairs),
   useGroupPayments: () => ok(payments),
+  useGroupSummary: () => ok(summary),
   useRespondPayment: () => respond,
   useCancelPayment: () => cancel,
 }));
@@ -75,6 +77,7 @@ describe('Balances tab', () => {
       { group_id: 'g1', user_a: 'ali', user_b: 'zaid', a_owes_b: -400 },
     ];
     payments = [];
+    summary = { total_pending: 2000, open_pairs: 2, step_count: 2, my_steps: [] };
   });
 
   it('shows what I owe with a Pay link', () => {
@@ -111,12 +114,17 @@ describe('Balances tab', () => {
     );
   });
 
-  it("shows everyone's status in words", () => {
-    payments = [payment({})];
+  it("never shows other people's totals (no Everyone list)", () => {
+    renderAs('sara');
+    expect(screen.queryByRole('region', { name: 'Everyone' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Zaid/)).not.toBeInTheDocument();
+  });
+
+  it('the funder sees everyone who owes them', () => {
     renderAs('ali');
-    expect(screen.getByText('Gets back Rs 2,000')).toBeInTheDocument();
-    expect(screen.getByText('Paid, waiting')).toBeInTheDocument();
-    expect(screen.getByText('Owes Rs 400')).toBeInTheDocument();
+    const owed = screen.getByRole('region', { name: 'Owed to you' });
+    expect(within(owed).getByText('Owes you Rs 1,600')).toBeInTheDocument();
+    expect(within(owed).getByText('Owes you Rs 400')).toBeInTheDocument();
   });
 
   it('shows the payment result, with the reason when rejected', () => {
@@ -129,12 +137,14 @@ describe('Balances tab', () => {
     expect(screen.getByText('Reason: Wrong amount')).toBeInTheDocument();
   });
 
-  it('Simplify shows a preview of the fewest payments', async () => {
-    // sara owes ali 2,000 and ali owes zaid 2,000 (ali < sara < zaid)
-    pairs = [
-      { group_id: 'g1', user_a: 'ali', user_b: 'sara', a_owes_b: -2000 },
-      { group_id: 'g1', user_a: 'ali', user_b: 'zaid', a_owes_b: 2000 },
-    ];
+  it('Simplify shows only my steps of the fewest payments', async () => {
+    // the server says: 2 payments today, 1 would do; my step is to pay zaid 2,000
+    summary = {
+      total_pending: 4000,
+      open_pairs: 2,
+      step_count: 1,
+      my_steps: [{ from: 'sara', to: 'zaid', amount: 2000 }],
+    };
     renderAs('sara');
     await userEvent.click(
       screen.getByRole('button', { name: 'Simplify: see the fewest payments' }),
@@ -142,7 +152,8 @@ describe('Balances tab', () => {
     const sheet = screen.getByRole('dialog', { name: 'Simplify payments' });
     expect(within(sheet).getByText(/2 payments settle the group today/)).toBeInTheDocument();
     expect(within(sheet).getByText('Rs 2,000')).toBeInTheDocument();
-    expect(within(sheet).getByText(/You/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/You pay/)).toBeInTheDocument();
+    expect(within(sheet).getByText('Zaid')).toBeInTheDocument();
     expect(within(sheet).getByText(/preview only/)).toBeInTheDocument();
   });
 
@@ -157,5 +168,17 @@ describe('Balances tab', () => {
     expect(
       screen.getByRole('link', { name: 'Remind Zaid on WhatsApp' }).getAttribute('href'),
     ).toMatch(/^https:\/\/wa\.me\/\?text=/);
+  });
+});
+
+describe('Simplify button', () => {
+  it('is hidden when the group has fewer than 2 open pairs', () => {
+    pairs = [{ group_id: 'g1', user_a: 'ali', user_b: 'sara', a_owes_b: -1600 }];
+    payments = [];
+    summary = { total_pending: 1600, open_pairs: 1, step_count: 1, my_steps: [] };
+    renderAs('sara');
+    expect(
+      screen.queryByRole('button', { name: 'Simplify: see the fewest payments' }),
+    ).not.toBeInTheDocument();
   });
 });

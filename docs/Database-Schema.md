@@ -19,7 +19,7 @@ Area
 	Notifications
 	notifications
 	Derived views
-	pair_balances, group_member_balances (My Spending uses the function my_spending, not a view)
+	pair_balances, group_member_balances: internal since migration 20261220120000, read through my_pair_balances / group_balance_summary (My Spending uses the function my_spending, not a view)
 	Main relationships:
 * A user has one profile, many payment methods and many devices.
 * Two users are linked by one friendship row.
@@ -423,9 +423,12 @@ Name
 	pair_owed(group_id, debtor, creditor), method_label(method, owner)
 	Functions (internal)
 	Signed amount one person owes another in a group; text copy of a saved account
-	(Simplify preview)
-	Not a database function
-	Computed in the app from pair_balances (app/src/features/payments/simplify.ts): the preview needs no extra data and records nothing
+	my_pair_balances(group_id or null)
+	Function (security definer)
+	Private balances (NOTES 2026-12-19): only the pairs the caller is part of, in one group or all their groups. Users cannot read pair_balances or group_member_balances directly; server functions still do
+	group_balance_summary(group_id)
+	Function (security definer)
+	Members only. Returns total_pending (E7), open_pairs, step_count and my_steps: Simplify (E6, preview, records nothing) is worked out for the whole group, but only the steps that include the caller are returned
 	archive_group(group_id)
 	Function (security definer)
 	The creator archives a group when every balance is zero and nothing waits; joining stops
@@ -472,8 +475,10 @@ Table
 	categories
 	Built-in ones, your own, and any used in an expense in your groups
 	Only through add_category
-	payments, payment_allocations
-	Members of the group (the dashboard shows everyone's status)
+	payments
+	Only the payer and the receiver, while members (NOTES 2026-12-19, migration 20261220120000)
+	payment_allocations
+	Members of the group (bill history)
 	Only through record_payment, cancel_payment and respond_payment
 	expense_history
 	Members of the group

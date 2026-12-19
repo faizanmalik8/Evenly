@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  maxPayable,
-  memberNets,
-  memberStatus,
-  myLines,
-  myStatus,
-  owedBetween,
-  totalPending,
-  waitingTo,
-} from './balances';
+import { maxPayable, myLines, myStatus, owedBetween, waitingTo } from './balances';
 import type { PairBalance, Payment } from './types';
 
 const pair = (user_a: string, user_b: string, a_owes_b: number): PairBalance => ({
@@ -51,16 +42,6 @@ describe('balances', () => {
     expect(myLines(pairs, 'd')).toEqual({ owe: [], owed: [] });
   });
 
-  it('member nets add up to zero', () => {
-    const nets = memberNets(pairs);
-    expect(Object.fromEntries(nets)).toEqual({ a: 800, b: -500, c: -300, d: 0 });
-    expect([...nets.values()].reduce((s, n) => s + n, 0)).toBe(0);
-  });
-
-  it('total pending counts every open pair once', () => {
-    expect(totalPending(pairs)).toBe(1000);
-  });
-
   it('limits I paid to what is owed minus waiting payments', () => {
     const list = [
       payment({ amount: 100 }),
@@ -84,12 +65,5 @@ describe('status chips', () => {
       amount: 800,
     });
     expect(myStatus(pairs, [], 'd')).toEqual({ kind: 'settled', amount: 0 });
-  });
-
-  it('member status on the Balances tab', () => {
-    expect(memberStatus(-300, [payment({})], 'b')).toBe('waiting');
-    expect(memberStatus(-300, [], 'b')).toBe('owes');
-    expect(memberStatus(800, [], 'a')).toBe('owed');
-    expect(memberStatus(0, [], 'd')).toBe('settled');
   });
 });

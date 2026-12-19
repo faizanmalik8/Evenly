@@ -1,5 +1,5 @@
-/** Matches public.payments, public.pair_balances and public.group_member_balances
- * (supabase/migrations/20261213160000_payments.sql). */
+/** Matches public.payments and public.my_pair_balances() / public.group_balance_summary()
+ * (supabase/migrations/20261213160000_payments.sql, 20261220120000_private_balances.sql). */
 export type PaymentStatus = 'pending' | 'confirmed' | 'rejected' | 'cancelled';
 
 export type Payment = {
@@ -23,6 +23,17 @@ export type PairBalance = {
   user_a: string;
   user_b: string;
   a_owes_b: number;
+};
+
+/** A Simplify step (E6): `from` would pay `to`. */
+export type Transfer = { from: string; to: string; amount: number };
+
+/** group_balance_summary(): group-wide numbers, and only the Simplify steps that include me. */
+export type GroupSummary = {
+  total_pending: number;
+  open_pairs: number;
+  step_count: number;
+  my_steps: Transfer[];
 };
 
 export type NewPayment = {
