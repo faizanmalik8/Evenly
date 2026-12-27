@@ -101,6 +101,15 @@ create policy "settlement_bills: payer or receiver reads"
      where s.id = settlement_id and (select auth.uid()) in (s.payer_id, s.receiver_id)
   ));
 
+-- Hide settled/paid amounts from other group members (matches payments RLS).
+drop policy "payment_allocations: members read" on public.payment_allocations;
+create policy "payment_allocations: payer or receiver reads"
+  on public.payment_allocations for select to authenticated
+  using (exists (
+    select 1 from public.payments p
+     where p.id = payment_id and (select auth.uid()) in (p.payer_id, p.receiver_id)
+  ));
+
 revoke all on public.settlements, public.settlement_lines, public.settlement_bills
   from public, anon, authenticated;
 grant select on public.settlements, public.settlement_lines, public.settlement_bills
@@ -225,6 +234,25 @@ begin
     raise exception 'Wait until the pending group payment between you is answered first'
       using errcode = '22023';
   end if;
+
+  -- Lock shared groups and bills in id order so concurrent bill edits cannot split the snapshot.
+  perform 1
+    from public.groups g
+   where g.id in (
+     select x.group_id from public.pair_balances x
+      where x.user_a = least(uid, p_other) and x.user_b = greatest(uid, p_other)
+   )
+   order by g.id
+     for update;
+  perform 1
+    from public.expenses e
+   where e.id in (
+     select d.expense_id from public.expense_debts d
+      where least(d.debtor_id, d.creditor_id) = least(uid, p_other)
+        and greatest(d.debtor_id, d.creditor_id) = greatest(uid, p_other)
+   )
+   order by e.id
+     for update;
 
   -- Check every active shared group with a non-zero balance between uid and p_other.
   for r in
@@ -373,6 +401,9 @@ begin
   if uid is null then
     raise exception 'Please sign in again' using errcode = '42501';
   end if;
+  if p_confirm is null then
+    raise exception 'Choose confirm or reject' using errcode = '22023';
+  end if;
 
   select * into s from public.settlements where id = p_settlement;
   if not found or s.receiver_id is distinct from uid then
@@ -490,6 +521,10 @@ begin
       values (pay_id, b.expense_id, take);
       left_amt := left_amt - take;
     end loop;
+    if left_amt > 0 then
+      raise exception 'This settlement doesn''t match the bills. Ask to send it again.'
+        using errcode = 'P0001';
+    end if;
   end loop;
 
   -- Lock every covered bill (including opposite-direction bills). No amount in bill history.
@@ -644,6 +679,12 @@ declare
   take integer;
   b record;
 begin
+  if uid is null then
+    raise exception 'Please sign in again' using errcode = '42501';
+  end if;
+  if p_confirm is null then
+    raise exception 'Choose confirm or reject' using errcode = '22023';
+  end if;
   select * into p from public.payments where id = p_payment for update;
   if not found or p.receiver_id is distinct from uid then
     raise exception 'Only the person who was paid can answer this' using errcode = '42501';

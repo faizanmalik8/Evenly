@@ -11,6 +11,12 @@
 --   7. Another group member cannot read the settlement, its lines or its bills (RLS).
 --   8. After a settlement, a payment for a new bill locks that new bill.
 --   9. Refuses settling with yourself or with someone you share no group with.
+--  10. Other group members cannot read payment_allocations (RLS).
+--  11. respond_settlement and respond_payment refuse p_confirm = null.
+--
+-- Note: locking groups and expenses inside request_settlement to prevent a concurrent bill edit
+-- from splitting the snapshot requires two database connections, so it cannot be tested in this
+-- single-connection script.
 
 begin;
 
@@ -165,9 +171,28 @@ begin
     'payers', jsonb_build_array(jsonb_build_object('user_id', u_manan, 'amount', 200))
   ));
 
+  -- 11a. respond_settlement refuses p_confirm = null
+  raised := false;
+  begin
+    perform public.respond_settlement(s1, null, null);
+  exception when others then
+    raised := true;
+  end;
+  assert raised, 'respond_settlement must refuse p_confirm = null';
+  assert (select status from public.settlements where id = s1) = 'pending',
+    's1 must remain pending after null p_confirm';
+
   -- Manan confirms s1
   res := public.respond_settlement(s1, true, null);
   assert res = 'confirmed', 'Expected s1 to confirm, got ' || coalesce(res, 'null');
+
+  -- 10. Another group member (Faizan) cannot read payment_allocations for s1
+  perform set_config('request.jwt.claim.sub', u_faizan::text, true);
+  select count(*) into cnt
+    from public.payment_allocations a
+   where a.expense_id in (e_dinner, e_murree);
+  assert cnt = 0, 'Faizan must not read payment_allocations for Manan/Bilal settlement';
+  perform set_config('request.jwt.claim.sub', u_manan::text, true);
 
   -- Second confirmation must be refused
   raised := false;
@@ -208,6 +233,17 @@ begin
   assert raised, 'Should refuse total settlement while a group payment is pending';
 
   perform set_config('request.jwt.claim.sub', u_manan::text, true);
+  -- 11b. respond_payment refuses p_confirm = null
+  raised := false;
+  begin
+    perform public.respond_payment(p1, null, null);
+  exception when others then
+    raised := true;
+  end;
+  assert raised, 'respond_payment must refuse p_confirm = null';
+  assert (select status from public.payments where id = p1) = 'pending',
+    'p1 must remain pending after null p_confirm';
+
   res := public.respond_payment(p1, true, null);
   assert res = 'confirmed', 'Group payment for new bill should confirm';
   assert public.pair_owed(g_dinner, u_bilal, u_manan) = 0, 'Dinner balance should now be 0';
