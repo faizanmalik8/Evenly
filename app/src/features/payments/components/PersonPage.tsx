@@ -468,15 +468,13 @@ function WaitingSettlementCard({
   const isEven = s.amount === 0;
   const saved = settlementSummary(s, me);
 
-  function confirm() {
-    respond.mutate(
-      { settlementId: s.id, confirm: true },
-      {
-        onSuccess: (result) => {
-          if (result === 'outdated') onOutdated();
-        },
-      },
-    );
+  async function confirm() {
+    try {
+      const result = await respond.mutateAsync({ settlementId: s.id, confirm: true });
+      if (result === 'outdated') onOutdated();
+    } catch {
+      // shown from respond.isError
+    }
   }
 
   function reject() {
@@ -576,7 +574,7 @@ function WaitingSettlementCard({
             <Button
               loading={respond.isPending && respond.variables?.confirm === true}
               disabled={respond.isPending}
-              onClick={confirm}
+              onClick={() => void confirm()}
             >
               {isEven ? 'Confirm' : 'Received'}
             </Button>
@@ -737,7 +735,10 @@ function SettlementHistoryCard({ settlement: s, me }: { settlement: Settlement; 
       <div className="flex flex-col gap-1 text-small">
         {s.lines.map((l) => (
           <div key={l.group_id} className="flex justify-between gap-2">
-            <span className="truncate text-muted">{l.group_name}</span>
+            <span className="truncate text-muted">
+              {l.group_name} (
+              {l.debtor_id === me ? `you owed ${otherSavedName}` : `${otherSavedName} owed you`})
+            </span>
             <span className="shrink-0 tabular-nums">{formatRs(l.amount)}</span>
           </div>
         ))}

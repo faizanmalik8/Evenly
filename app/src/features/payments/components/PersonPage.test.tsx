@@ -32,6 +32,7 @@ const invalidateQueries = vi.fn();
 const requestMutate = vi.fn();
 const cancelMutate = vi.fn();
 const respondMutate = vi.fn();
+const respondMutateAsync = vi.fn();
 
 const requestState = {
   mutate: requestMutate,
@@ -49,6 +50,7 @@ const cancelState = {
 };
 const respondState = {
   mutate: respondMutate,
+  mutateAsync: respondMutateAsync,
   reset: vi.fn(),
   isPending: false,
   isError: false,
@@ -261,9 +263,7 @@ describe('PersonPage (/people/:userId)', () => {
       { group_id: 'g-murree', user_a: ME, user_b: BILAL, a_owes_b: 200 },
     ];
     settlements = [makeSettlement()];
-    respondMutate.mockImplementation((_arg, opts) => {
-      opts?.onSuccess?.('outdated');
-    });
+    respondMutateAsync.mockResolvedValue('outdated');
 
     renderAt(BILAL);
     // Live total shown at top is Rs 400
@@ -323,8 +323,8 @@ describe('PersonPage (/people/:userId)', () => {
     renderAt(BILAL);
     expect(screen.getByText('All settled')).toBeInTheDocument();
     expect(screen.getAllByText('Settled with Bilal').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Dinner').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Murree').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Dinner (Bilal owed you)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Murree (you owed Bilal)').length).toBeGreaterThan(0);
     expect(screen.getByText('Confirmed')).toBeInTheDocument();
     expect(screen.getByText('Rejected')).toBeInTheDocument();
     expect(screen.getByText('Reason: Did not arrive')).toBeInTheDocument();

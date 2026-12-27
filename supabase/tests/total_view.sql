@@ -55,7 +55,6 @@ begin
 
   -- Helper: act as Manan
   perform set_config('request.jwt.claim.sub', u_manan::text, true);
-  perform set_config('role', 'authenticated', true);
 
   -- Create two groups: Dinner and Murree
   g_dinner := public.create_group('Dinner');
@@ -151,12 +150,14 @@ begin
   -- 7. Another group member (Faizan) cannot read the settlement, its lines or its bills (RLS)
   -- -------------------------------------------------------------------------
   perform set_config('request.jwt.claim.sub', u_faizan::text, true);
+  perform set_config('role', 'authenticated', true);
   select count(*) into cnt from public.settlements where id = s1;
   assert cnt = 0, 'Faizan must not read Manan/Bilal settlement';
   select count(*) into cnt from public.settlement_lines where settlement_id = s1;
   assert cnt = 0, 'Faizan must not read Manan/Bilal settlement_lines';
   select count(*) into cnt from public.settlement_bills where settlement_id = s1;
   assert cnt = 0, 'Faizan must not read Manan/Bilal settlement_bills';
+  perform set_config('role', 'none', true);
 
   -- -------------------------------------------------------------------------
   -- 3. Add a new bill while s1 is waiting -> must stay open after s1 confirms
@@ -188,10 +189,12 @@ begin
 
   -- 10. Another group member (Faizan) cannot read payment_allocations for s1
   perform set_config('request.jwt.claim.sub', u_faizan::text, true);
+  perform set_config('role', 'authenticated', true);
   select count(*) into cnt
     from public.payment_allocations a
    where a.expense_id in (e_dinner, e_murree);
   assert cnt = 0, 'Faizan must not read payment_allocations for Manan/Bilal settlement';
+  perform set_config('role', 'none', true);
   perform set_config('request.jwt.claim.sub', u_manan::text, true);
 
   -- Second confirmation must be refused
