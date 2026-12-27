@@ -56,6 +56,7 @@ const payment = (change: Partial<Payment>): Payment => ({
   note: 'ref 42',
   status: 'pending',
   reject_reason: null,
+  settlement_id: null,
   created_at: '2026-12-13T10:00:00Z',
   responded_at: null,
   ...change,
