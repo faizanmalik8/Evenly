@@ -100,9 +100,13 @@ async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string
   return body.access_token;
 }
 
-/** Only in-app group links are passed on (the service worker opens them on this site). */
+const PEOPLE_URL = /^\/people\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Only in-app group links and exact /people/<uuid> links are passed on (the service worker opens them on this site). */
 function safeUrl(url: unknown): string {
-  return typeof url === 'string' && /^\/groups\/[A-Za-z0-9/?=&_-]*$/.test(url) ? url : '/inbox';
+  if (typeof url !== 'string') return '/inbox';
+  if (/^\/groups\/[A-Za-z0-9/?=&_-]*$/.test(url) || PEOPLE_URL.test(url)) return url;
+  return '/inbox';
 }
 
 /**

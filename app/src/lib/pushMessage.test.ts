@@ -31,9 +31,20 @@ describe('readPush', () => {
     expect(readPush({ data: { url: 'https://evil.example', title: 7 } }).url).toBe('/inbox');
   });
 
-  it('opens only group screens', () => {
+  it('opens only group screens and exact /people/<uuid> links', () => {
+    const uuid = '11111111-2222-3333-4444-555555555555';
     expect(safePushUrl('/groups/g?tab=balances')).toBe('/groups/g?tab=balances');
-    for (const u of ['//evil.example', '/profile', 'javascript:x', '/groups/../x', undefined]) {
+    expect(safePushUrl(`/people/${uuid}`)).toBe(`/people/${uuid}`);
+    for (const u of [
+      '/people/abc',
+      `/people/${uuid}/x`,
+      '/people/../profile',
+      '//evil.example',
+      '/profile',
+      'javascript:x',
+      '/groups/../x',
+      undefined,
+    ]) {
       expect(safePushUrl(u)).toBe('/inbox');
     }
   });

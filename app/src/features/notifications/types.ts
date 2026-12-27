@@ -10,13 +10,18 @@ export type NotificationType =
   | 'payment_sent'
   | 'payment_confirmed'
   | 'payment_rejected'
-  | 'balance_overdue';
+  | 'balance_overdue'
+  | 'settlement_sent'
+  | 'settlement_confirmed'
+  | 'settlement_rejected'
+  | 'settlement_outdated';
 
 export type NotificationData = {
   group_id?: string;
   expense_id?: string;
   payment_id?: string;
-  /** The screen to open, e.g. /groups/<id>?tab=balances. */
+  settlement_id?: string;
+  /** The screen to open, e.g. /groups/<id>?tab=balances or /people/<id>. */
   url?: string;
 };
 
