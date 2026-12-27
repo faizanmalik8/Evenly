@@ -183,6 +183,14 @@ export function historyLine(
     case 'change_cancelled':
       return { text: `${who} cancelled their ${what}`, details: [] };
     case 'locked': {
+      if (data.settlement_id) {
+        const payer = data.payer_id ? name(str(data.payer_id)) : 'Someone';
+        const receiver = data.receiver_id ? name(str(data.receiver_id)) : 'someone';
+        return {
+          text: `${payer} and ${receiver} settled up, so the bill is locked`,
+          details: [],
+        };
+      }
       const amount = typeof data.amount === 'number' ? data.amount : null;
       const payer = data.payer_id ? name(str(data.payer_id)) : 'someone';
       return {

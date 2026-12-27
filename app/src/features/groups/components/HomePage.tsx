@@ -3,9 +3,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { prefetchGroup } from '@/app/prefetch';
 import { Link } from 'react-router-dom';
 import { AppHeader, Avatar, AvatarStack, EmptyState, Icon, QueryBoundary } from '@/components/ui';
-import { myLines, myStatus, type MyStatus } from '@/features/payments/balances';
+import { myStatus, type MyStatus } from '@/features/payments/balances';
 import { useMyOverview } from '@/features/payments/hooks';
-import type { PairBalance, Payment } from '@/features/payments/types';
+import {
+  allPersonTotals,
+  groupHasPendingSettlement,
+  type PersonStatus,
+  type PersonTotal,
+} from '@/features/payments/settlements';
+import type { Payment, Settlement } from '@/features/payments/types';
+import { PersonAvatar } from '@/features/payments/components/parts';
 import { cn } from '@/lib/cn';
 import { formatRs } from '@/lib/money';
 import { useMyProfile, useUserId } from '@/features/profile/hooks';
@@ -60,6 +67,7 @@ export default function HomePage() {
   const userId = useUserId();
   const groups = useMyGroups();
   const [showHidden, setShowHidden] = useState(false);
+  const [showSettledPeople, setShowSettledPeople] = useState(false);
   const qc = useQueryClient();
   const firstGroups = (groups.data ?? [])
     .filter((g) => !isHidden(g, userId))
@@ -73,6 +81,7 @@ export default function HomePage() {
   const overview = useMyOverview();
   const pairs = overview.balances.data ?? [];
   const waiting = overview.waiting.data ?? [];
+  const settlements = overview.settlements?.data ?? [];
   const name = profile.data?.full_name ?? '';
 
   return (
@@ -103,49 +112,72 @@ export default function HomePage() {
             />
           }
         >
-          {(all) => (
-            <>
-              <Summary pairs={pairs} waiting={waiting} me={userId} groups={all} />
-              <CreateJoinButtons />
-              <section aria-labelledby="your-groups" className="flex flex-col gap-3">
-                <h2 id="your-groups" className="text-heading font-semibold">
-                  Your groups
-                </h2>
-                <ul className="flex flex-col gap-3">
-                  {all
-                    .filter((g) => showHidden || !isHidden(g, userId))
-                    .map((g) => (
-                      <li key={g.id}>
-                        <GroupCard
-                          group={g}
-                          status={
-                            overview.balances.data && overview.waiting.data
-                              ? myStatus(
-                                  pairs.filter((p) => p.group_id === g.id),
-                                  waiting.filter((p) => p.group_id === g.id),
-                                  userId,
-                                )
-                              : null
-                          }
-                        />
-                      </li>
-                    ))}
-                </ul>
-                {all.some((g) => isHidden(g, userId)) && (
-                  <button
-                    type="button"
-                    aria-pressed={showHidden}
-                    onClick={() => setShowHidden((v) => !v)}
-                    className="mx-auto min-h-11 px-4 text-body font-semibold text-primary"
-                  >
-                    {showHidden
-                      ? 'Hide hidden groups'
-                      : `Show hidden groups (${all.filter((g) => isHidden(g, userId)).length})`}
-                  </button>
+          {(all) => {
+            const totals = allPersonTotals(pairs, all, settlements, waiting, userId);
+            return (
+              <>
+                <Summary
+                  youOwe={totals.youOwe}
+                  youAreOwed={totals.youAreOwed}
+                  waiting={waiting}
+                  settlements={settlements}
+                  me={userId}
+                />
+                <CreateJoinButtons />
+                {(totals.open.length > 0 || totals.settled.length > 0) && (
+                  <TotalWithEachPerson
+                    open={totals.open}
+                    settled={totals.settled}
+                    showSettled={showSettledPeople}
+                    onToggleSettled={() => setShowSettledPeople((v) => !v)}
+                    groups={all}
+                    settlements={settlements}
+                    me={userId}
+                  />
                 )}
-              </section>
-            </>
-          )}
+                <section aria-labelledby="your-groups" className="flex flex-col gap-3">
+                  <h2 id="your-groups" className="text-heading font-semibold">
+                    Your groups
+                  </h2>
+                  <ul className="flex flex-col gap-3">
+                    {all
+                      .filter((g) => showHidden || !isHidden(g, userId))
+                      .map((g) => {
+                        const baseStatus =
+                          overview.balances.data && overview.waiting.data
+                            ? myStatus(
+                                pairs.filter((p) => p.group_id === g.id),
+                                waiting.filter((p) => p.group_id === g.id),
+                                userId,
+                              )
+                            : null;
+                        const status: MyStatus | null =
+                          baseStatus && groupHasPendingSettlement(settlements, g.id)
+                            ? { kind: 'waiting', amount: baseStatus.amount }
+                            : baseStatus;
+                        return (
+                          <li key={g.id}>
+                            <GroupCard group={g} status={status} />
+                          </li>
+                        );
+                      })}
+                  </ul>
+                  {all.some((g) => isHidden(g, userId)) && (
+                    <button
+                      type="button"
+                      aria-pressed={showHidden}
+                      onClick={() => setShowHidden((v) => !v)}
+                      className="mx-auto min-h-11 px-4 text-body font-semibold text-primary"
+                    >
+                      {showHidden
+                        ? 'Hide hidden groups'
+                        : `Show hidden groups (${all.filter((g) => isHidden(g, userId)).length})`}
+                    </button>
+                  )}
+                </section>
+              </>
+            );
+          }}
         </QueryBoundary>
       </main>
     </>
@@ -153,53 +185,154 @@ export default function HomePage() {
 }
 
 function Summary({
-  pairs,
+  youOwe,
+  youAreOwed,
   waiting,
+  settlements,
   me,
-  groups,
 }: {
-  pairs: PairBalance[];
+  youOwe: number;
+  youAreOwed: number;
   waiting: Payment[];
+  settlements: Settlement[];
   me: string;
-  groups: Group[];
 }) {
-  // the same person in two groups is two separate debts, so add per group
-  const byGroup = (pick: 'owe' | 'owed') =>
-    groups.reduce((sum, g) => {
-      const lines = myLines(
-        pairs.filter((p) => p.group_id === g.id),
-        me,
-      )[pick];
-      return sum + lines.reduce((s, l) => s + l.amount, 0);
-    }, 0);
-  const toAnswer = waiting.filter((p) => p.receiver_id === me);
-  const firstGroup = toAnswer[0]?.group_id;
+  const paymentsToAnswer = waiting.filter((p) => p.receiver_id === me);
+  const settlementsToAnswer = settlements.filter(
+    (s) => s.status === 'pending' && s.receiver_id === me,
+  );
+  const totalToAnswer = paymentsToAnswer.length + settlementsToAnswer.length;
+  const firstSettlement = settlementsToAnswer[0];
+  const firstPayment = paymentsToAnswer[0];
+  const targetUrl = firstSettlement
+    ? `/people/${firstSettlement.payer_id}`
+    : firstPayment
+      ? `/groups/${firstPayment.group_id}?tab=balances`
+      : null;
   return (
     <>
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-card border border-line bg-card p-4 shadow-card">
           <p className="text-small text-muted">You owe</p>
-          <p className="text-title font-bold text-owe tabular-nums">{formatRs(byGroup('owe'))}</p>
+          <p className="text-title font-bold text-owe tabular-nums">{formatRs(youOwe)}</p>
         </div>
         <div className="rounded-card border border-line bg-card p-4 shadow-card">
           <p className="text-small text-muted">You are owed</p>
-          <p className="text-title font-bold text-owed tabular-nums">{formatRs(byGroup('owed'))}</p>
+          <p className="text-title font-bold text-owed tabular-nums">{formatRs(youAreOwed)}</p>
         </div>
       </div>
-      {toAnswer.length > 0 && firstGroup && (
+      {totalToAnswer > 0 && targetUrl && (
         <Link
-          to={`/groups/${firstGroup}?tab=balances`}
+          to={targetUrl}
           className="flex items-center justify-between gap-3 rounded-card border border-waiting/30 bg-waiting-bg px-4 py-3 text-waiting"
         >
           <span className="text-body font-semibold">
-            {toAnswer.length === 1
+            {totalToAnswer === 1
               ? '1 payment is waiting for you to confirm'
-              : `${toAnswer.length} payments are waiting for you to confirm`}
+              : `${totalToAnswer} payments are waiting for you to confirm`}
           </span>
           <Icon name="chevronRight" size={20} />
         </Link>
       )}
     </>
+  );
+}
+
+const PERSON_STATUS_LOOK: Record<PersonStatus['kind'], string> = {
+  owe: 'bg-pending-bg text-pending',
+  waiting: 'bg-waiting-bg text-waiting',
+  owed: 'bg-confirmed-bg text-confirmed',
+  even: 'bg-primary-tint text-primary',
+  settled: 'bg-track text-muted',
+};
+
+function personStatusWord(s: PersonStatus): string {
+  if (s.kind === 'owe') return `You owe ${formatRs(s.amount)}`;
+  if (s.kind === 'owed') return `Owes you ${formatRs(s.amount)}`;
+  if (s.kind === 'even') return 'Even, settle up';
+  if (s.kind === 'waiting') return 'Waiting';
+  return 'All settled';
+}
+
+function personName(
+  groups: Group[],
+  settlements: Settlement[],
+  me: string,
+  userId: string,
+): string {
+  for (const g of groups) {
+    const found = g.everyone.find((m) => m.user_id === userId)?.profile?.full_name;
+    if (found) return found;
+  }
+  const s = settlements.find(
+    (x) =>
+      (x.payer_id === me && x.receiver_id === userId) ||
+      (x.receiver_id === me && x.payer_id === userId),
+  );
+  if (s) return s.payer_id === userId ? s.payer_name : s.receiver_name;
+  return 'Someone';
+}
+
+function TotalWithEachPerson({
+  open,
+  settled,
+  showSettled,
+  onToggleSettled,
+  groups,
+  settlements,
+  me,
+}: {
+  open: PersonTotal[];
+  settled: PersonTotal[];
+  showSettled: boolean;
+  onToggleSettled: () => void;
+  groups: Group[];
+  settlements: Settlement[];
+  me: string;
+}) {
+  const list = showSettled ? [...open, ...settled] : open;
+  return (
+    <section aria-labelledby="total-with-people" className="flex flex-col gap-3">
+      <h2 id="total-with-people" className="text-heading font-semibold">
+        Total with each person
+      </h2>
+      {list.length > 0 && (
+        <ul className="overflow-hidden rounded-card border border-line bg-card shadow-card [&>*+*]:border-t [&>*+*]:border-line">
+          {list.map((p) => {
+            const label = personName(groups, settlements, me, p.userId);
+            return (
+              <li key={p.userId}>
+                <Link
+                  to={`/people/${p.userId}`}
+                  className="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-bg"
+                >
+                  <PersonAvatar id={p.userId} name={label} />
+                  <span className="min-w-0 flex-1 truncate text-heading font-medium">{label}</span>
+                  <span
+                    className={cn(
+                      'shrink-0 rounded-full px-3 py-1 text-label font-semibold whitespace-nowrap',
+                      PERSON_STATUS_LOOK[p.status.kind],
+                    )}
+                  >
+                    {personStatusWord(p.status)}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {settled.length > 0 && (
+        <button
+          type="button"
+          aria-pressed={showSettled}
+          onClick={onToggleSettled}
+          className="mx-auto min-h-11 px-4 text-body font-semibold text-primary"
+        >
+          {showSettled ? 'Hide settled people' : `Show settled people (${settled.length})`}
+        </button>
+      )}
+    </section>
   );
 }
 

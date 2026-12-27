@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AppHeader,
   Button,
@@ -24,7 +24,8 @@ import { formatRs } from '@/lib/money';
 import { describeError } from '@/lib/queryClient';
 import { useGoBack } from '@/lib/useGoBack';
 import { maxPayable, owedBetween, waitingTo } from '../balances';
-import { useGroupBalances, useGroupPayments, useRecordPayment } from '../hooks';
+import { useGroupBalances, useGroupPayments, useMySettlements, useRecordPayment } from '../hooks';
+import { pendingSettlementForPair } from '../settlements';
 import { CopyButton, PersonAvatar } from './parts';
 
 /**
@@ -106,13 +107,15 @@ function Pay({
   waiting: number;
 }) {
   const name = fullName(group, receiverId);
+  const settlements = useMySettlements();
+  const pendingTotal = pendingSettlementForPair(settlements.data ?? [], me, receiverId);
   const theirMethods = useQuery({
     queryKey: ['payment-methods', receiverId],
     queryFn: () => fetchPaymentMethods(receiverId),
   });
   const [open, setOpen] = useState(false);
   const left = maxPayable(owed, waiting);
-  const canPay = group.status === 'active' && left > 0;
+  const canPay = group.status === 'active' && left > 0 && !pendingTotal;
 
   return (
     <>
@@ -128,6 +131,20 @@ function Pay({
         </div>
         <PersonAvatar id={receiverId} name={name} />
       </Card>
+      {pendingTotal && (
+        <div className="flex flex-col gap-2 rounded-control bg-waiting-bg px-4 py-3 text-small text-waiting">
+          <p>
+            A total settlement with {name} is already waiting. Answer or cancel it in the total view
+            before recording a group payment.
+          </p>
+          <Link
+            to={`/people/${receiverId}`}
+            className="inline-flex min-h-11 items-center font-semibold underline"
+          >
+            Open total view with {name}
+          </Link>
+        </div>
+      )}
       {waiting > 0 && (
         <p className="rounded-control bg-waiting-bg px-4 py-3 text-small text-waiting">
           {formatRs(waiting)} already sent, waiting for {name} to confirm.
