@@ -131,6 +131,9 @@ ID
 	E7
 	Pending summary
 	Per group and overall: total pending, who still owes, who is owed.
+	E8
+	Total view
+	Adds up what you and one other person owe each other across all active shared groups, subtracts one side from the other, and lets you settle the full net amount (or Rs 0 when even) with one payment and one confirmation. Locks covered bills and keeps a settlement history. Existing per-group and partial payments stay unchanged.
 	F. Notifications and reminders
 ID
 	Feature
@@ -168,6 +171,12 @@ Event
 	The person who paid
 	Balance overdue
 	The person who owes
+	Total settlement sent
+	The other person
+	Total settlement confirmed or rejected
+	The person who sent it
+	Total settlement outdated (covered bill changed)
+	Both people, except the person who made the change
 	G. Personal spending tracking
 ID
 	Feature
