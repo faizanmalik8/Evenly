@@ -36,7 +36,8 @@ export function useUpdateProfile() {
   const userId = useUserId();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (patch: { full_name?: string; phone?: string }) => updateMyProfile(userId, patch),
+    mutationFn: (patch: { full_name?: string; phone?: string; allow_direct_add?: boolean }) =>
+      updateMyProfile(userId, patch),
     onSuccess: (profile) => qc.setQueryData(profileKeys.me(userId), profile),
   });
 }

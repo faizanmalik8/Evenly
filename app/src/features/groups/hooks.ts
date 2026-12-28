@@ -2,13 +2,19 @@ import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { getSupabase } from '@/lib/supabase';
 import {
+  addGroupMembers,
+  answerGroupAdd,
   createGroup,
+  createGroupWithPeople,
   deleteGroup,
   fetchGroup,
   fetchMyGroups,
+  fetchPeopleICanAdd,
   joinGroup,
   leaveGroup,
   regenerateJoinCode,
+  removeGroupMember,
+  requestGroupBillReviews,
   setGroupHidden,
   setJoinEnabled,
 } from './api';
@@ -17,6 +23,7 @@ export const groupKeys = {
   all: ['groups'] as const,
   mine: () => ['groups', 'mine'] as const,
   one: (id: string) => ['groups', 'one', id] as const,
+  canAdd: (id: string | null) => ['groups', 'can-add', id ?? 'new'] as const,
 };
 
 /** My groups. The list has every column a group's page needs, so it fills those entries too. */
@@ -76,7 +83,90 @@ export function useSetGroupHidden(groupId: string) {
 
 export function useCreateGroup() {
   const invalidate = useInvalidateGroups();
-  return useMutation({ mutationFn: createGroup, onSuccess: invalidate });
+  return useMutation({ mutationFn: (name: string) => createGroup(name), onSuccess: invalidate });
+}
+
+export function usePeopleICanAdd(groupId?: string | null, enabled = true) {
+  return useQuery({
+    queryKey: groupKeys.canAdd(groupId ?? null),
+    queryFn: () => fetchPeopleICanAdd(groupId ?? null),
+    enabled,
+  });
+}
+
+export function useCreateGroupWithPeople() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, people }: { name: string; people: string[] }) =>
+      createGroupWithPeople(name, people),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: groupKeys.all }),
+        qc.invalidateQueries({ queryKey: ['people'] }),
+        qc.invalidateQueries({ queryKey: ['notifications'] }),
+      ]),
+  });
+}
+
+export function useAddGroupMembers(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (people: string[]) => addGroupMembers(groupId, people),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: groupKeys.all }),
+        qc.invalidateQueries({ queryKey: ['people'] }),
+        qc.invalidateQueries({ queryKey: ['expenses'] }),
+        qc.invalidateQueries({ queryKey: ['payments'] }),
+        qc.invalidateQueries({ queryKey: ['notifications'] }),
+      ]),
+  });
+}
+
+export function useRemoveGroupMember(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (personId: string) => removeGroupMember(groupId, personId),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: groupKeys.all }),
+        qc.invalidateQueries({ queryKey: ['people'] }),
+        qc.invalidateQueries({ queryKey: ['expenses'] }),
+        qc.invalidateQueries({ queryKey: ['payments'] }),
+        qc.invalidateQueries({ queryKey: ['notifications'] }),
+      ]),
+  });
+}
+
+export function useAnswerGroupAdd(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (stay: boolean) => answerGroupAdd(groupId, stay),
+    onSuccess: (_data, stay) => {
+      if (!stay) qc.removeQueries({ queryKey: groupKeys.one(groupId) });
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: groupKeys.all }),
+        qc.invalidateQueries({ queryKey: ['people'] }),
+        qc.invalidateQueries({ queryKey: ['expenses'] }),
+        qc.invalidateQueries({ queryKey: ['payments'] }),
+        qc.invalidateQueries({ queryKey: ['notifications'] }),
+      ]);
+    },
+  });
+}
+
+export function useRequestGroupBillReviews(groupId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reason?: string | null) => requestGroupBillReviews(groupId, reason),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: groupKeys.all }),
+        qc.invalidateQueries({ queryKey: ['expenses'] }),
+        qc.invalidateQueries({ queryKey: ['payments'] }),
+        qc.invalidateQueries({ queryKey: ['notifications'] }),
+      ]),
+  });
 }
 
 export function useJoinGroup() {

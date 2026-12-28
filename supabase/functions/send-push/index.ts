@@ -102,10 +102,10 @@ async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string
 
 const PEOPLE_URL = /^\/people\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Only in-app group links and exact /people/<uuid> links are passed on (the service worker opens them on this site). */
+/** Only in-app group links, exact /people/<uuid> links, and exact '/' (Home) are passed on. */
 function safeUrl(url: unknown): string {
   if (typeof url !== 'string') return '/inbox';
-  if (/^\/groups\/[A-Za-z0-9/?=&_-]*$/.test(url) || PEOPLE_URL.test(url)) return url;
+  if (url === '/' || /^\/groups\/[A-Za-z0-9/?=&_-]*$/.test(url) || PEOPLE_URL.test(url)) return url;
   return '/inbox';
 }
 

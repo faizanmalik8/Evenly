@@ -4,15 +4,16 @@ import type { AppNotification, NotificationType } from './types';
 const PEOPLE_URL = /^\/people\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * The screen a notification opens. Only links inside this app's group screens or exact
- * /people/<uuid> screens are followed, so a stored url can never send the user somewhere else.
- * Falls back to the group, then Home.
+ * The screen a notification opens. Only links inside this app's group screens, exact
+ * /people/<uuid> screens, or exact Home ('/') are followed, so a stored url can never send the
+ * user somewhere else. Falls back to the group, then Home.
  */
 export function notificationLink(n: Pick<AppNotification, 'data'>): string {
   const { url, group_id } = n.data ?? {};
   if (
     typeof url === 'string' &&
-    (/^\/groups\/[0-9a-f-]{36}(\/[A-Za-z0-9/_-]*)?(\?[A-Za-z0-9=&_-]*)?$/.test(url) ||
+    (url === '/' ||
+      /^\/groups\/[0-9a-f-]{36}(\/[A-Za-z0-9/_-]*)?(\?[A-Za-z0-9=&_-]*)?$/.test(url) ||
       PEOPLE_URL.test(url))
   ) {
     return url;
@@ -55,6 +56,11 @@ const looks: Record<NotificationType, Look> = {
   settlement_confirmed: { icon: 'check', tone: 'owed' },
   settlement_rejected: { icon: 'close', tone: 'rejected' },
   settlement_outdated: { icon: 'info', tone: 'accent' },
+  member_added: { icon: 'group', tone: 'primary' },
+  members_added_summary: { icon: 'group', tone: 'muted' },
+  member_removed: { icon: 'group', tone: 'rejected' },
+  member_declined_group: { icon: 'group', tone: 'muted' },
+  share_changed: { icon: 'factCheck', tone: 'accent' },
 };
 
 /** Icon for a row; unknown types (added later) get a neutral look. */

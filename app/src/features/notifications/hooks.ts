@@ -50,6 +50,8 @@ export function useInboxLiveUpdates(me: string) {
           void qc.invalidateQueries({ queryKey: notificationKeys.all });
           void qc.invalidateQueries({ queryKey: ['payments'] });
           void qc.invalidateQueries({ queryKey: ['groups'] });
+          void qc.invalidateQueries({ queryKey: ['people'] });
+          void qc.invalidateQueries({ queryKey: ['expenses'] });
         },
       )
       .subscribe();

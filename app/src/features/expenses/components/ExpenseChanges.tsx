@@ -16,7 +16,9 @@ import {
   usePendingChange,
 } from '../hooks';
 import { fullName } from '../people';
+import { buildShareComparison, describeReviewRequest } from '../review';
 import type { ChangeApproval, ChangeRequest, Expense } from '../types';
+import { BillReviewSheet, ShareComparisonTable } from './BillReviewSheet';
 
 /** Names everyone, "you" included, for sentences about the bill. */
 function useNamers(group: Group, expense: Expense, me: string | undefined) {
@@ -48,7 +50,9 @@ export function ExpenseChangeSection({
   const onBill =
     !!me &&
     (expense.shares.some((s) => s.user_id === me) || expense.payers.some((p) => p.user_id === me));
+  const isFunder = !!me && expense.payers.some((p) => p.user_id === me);
   const direct = onBill && expense.payers.every((p) => p.user_id === me);
+  const { name } = useNamers(group, expense, me);
 
   if (expense.status !== 'open' || group.status !== 'active') return null;
 
@@ -64,7 +68,14 @@ export function ExpenseChangeSection({
             <PendingChangeCard request={request} group={group} expense={expense} me={me} />
           )}
           {onBill && (!request || direct) && (
-            <ChangeButtons group={group} expense={expense} direct={direct} />
+            <ChangeButtons
+              group={group}
+              expense={expense}
+              me={me}
+              direct={direct}
+              isFunder={isFunder}
+              nameOf={name}
+            />
           )}
           {onBill && request && !direct && (
             <p className="text-small text-muted">
@@ -85,13 +96,20 @@ export function ExpenseChangeSection({
 function ChangeButtons({
   group,
   expense,
+  me,
   direct,
+  isFunder,
+  nameOf,
 }: {
   group: Group;
   expense: Expense;
+  me: string | undefined;
   direct: boolean;
+  isFunder: boolean;
+  nameOf: (userId: string) => string;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [sent, setSent] = useState(false);
   const change = useChangeExpense(expense.id);
   const navigate = useNavigate();
@@ -104,12 +122,22 @@ function ChangeButtons({
     <div className="flex flex-col gap-3">
       {sent && <FormMessage tone="success">Sent to {funders} for approval.</FormMessage>}
       <div className="grid grid-cols-2 gap-3">
-        <Link
-          to={`/groups/${group.id}/expenses/${expense.id}/edit`}
-          className="inline-flex h-[52px] items-center justify-center rounded-control bg-primary px-4 text-button font-semibold text-white"
-        >
-          {direct ? 'Edit expense' : 'Request change'}
-        </Link>
+        {isFunder ? (
+          <Link
+            to={`/groups/${group.id}/expenses/${expense.id}/edit`}
+            className="inline-flex h-[52px] items-center justify-center rounded-control bg-primary px-4 text-button font-semibold text-white"
+          >
+            {direct ? 'Edit expense' : 'Request change'}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setReviewOpen(true)}
+            className="inline-flex h-[52px] items-center justify-center rounded-control bg-primary px-4 text-button font-semibold text-white"
+          >
+            Something wrong?
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setConfirmDelete(true)}
@@ -118,6 +146,17 @@ function ChangeButtons({
           {direct ? 'Delete' : 'Request delete'}
         </button>
       </div>
+      {!isFunder && me && (
+        <BillReviewSheet
+          open={reviewOpen}
+          onClose={() => setReviewOpen(false)}
+          onSent={() => setSent(true)}
+          group={group}
+          expense={expense}
+          me={me}
+          nameOf={nameOf}
+        />
+      )}
       <Sheet
         open={confirmDelete}
         onClose={() => {
@@ -195,6 +234,12 @@ function PendingChangeCard({
     request.kind === 'edit' && isSnapshot(request.proposed)
       ? describeChanges(snapshotOf(expense), request.proposed, name, category)
       : [];
+  const comparison =
+    request.kind === 'edit' && isSnapshot(request.proposed)
+      ? buildShareComparison(expense, request.proposed)
+      : null;
+  const reviewSummary = describeReviewRequest(request, name(request.requested_by));
+  const needsRejectReason = Boolean(request.review_type);
   const error = decide.error ?? cancel.error;
 
   return (
@@ -203,12 +248,14 @@ function PendingChangeCard({
         <h2 className="text-heading font-semibold">
           {request.kind === 'delete'
             ? 'Request to delete this bill'
-            : 'Change waiting for approval'}
+            : (reviewSummary ?? 'Change waiting for approval')}
         </h2>
         <p className="text-small text-muted">
           Asked by {name(request.requested_by)} • {formatDateTime(request.created_at)}
         </p>
+        {request.reason && <p className="mt-1 text-small text-ink">Reason: {request.reason}</p>}
       </div>
+      {comparison && <ShareComparisonTable comparison={comparison} nameOf={name} />}
       {changes.length > 0 && (
         <ul className="flex list-disc flex-col gap-1 pl-5 text-small">
           {changes.map((c) => (
@@ -265,7 +312,7 @@ function PendingChangeCard({
         description={`${name(request.requested_by)} will see your reason.`}
       >
         <Input
-          label="Reason (optional)"
+          label={needsRejectReason ? 'Reason (required)' : 'Reason (optional)'}
           placeholder="e.g. The total was right"
           maxLength={200}
           value={reason}
@@ -276,7 +323,9 @@ function PendingChangeCard({
           fullWidth
           className="bg-rejected text-white hover:bg-rejected/90"
           loading={decide.isPending}
-          onClick={() =>
+          disabled={decide.isPending || (needsRejectReason && reason.trim().length === 0)}
+          onClick={() => {
+            if (needsRejectReason && reason.trim().length === 0) return;
             decide.mutate(
               { requestId: request.id, approve: false, reason: reason.trim() || undefined },
               {
@@ -285,8 +334,8 @@ function PendingChangeCard({
                   setReason('');
                 },
               },
-            )
-          }
+            );
+          }}
         >
           Reject request
         </Button>

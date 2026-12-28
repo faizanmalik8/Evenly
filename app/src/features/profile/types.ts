@@ -5,6 +5,8 @@ export type Profile = {
   /** E.164, e.g. +923001234567. Null until first-time setup is done. */
   phone: string | null;
   phone_verified: boolean;
+  /** Default true. When false, nobody can add this user directly to groups. */
+  allow_direct_add?: boolean;
   created_at: string;
 };
 

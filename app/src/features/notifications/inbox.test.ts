@@ -18,6 +18,8 @@ describe('notificationLink', () => {
     );
     // total settlement notifications open the other person's Total view
     expect(notificationLink({ data: { url: `/people/${E}` } })).toBe(`/people/${E}`);
+    // removed-member notification opens Home directly (even when group_id is present)
+    expect(notificationLink({ data: { url: '/', group_id: G } })).toBe('/');
   });
 
   it('never follows other links', () => {
@@ -57,6 +59,9 @@ describe('timeAgo', () => {
 describe('notificationLook', () => {
   it('has a look for every type and a fallback', () => {
     expect(notificationLook('payment_sent').icon).toBe('wallet');
+    expect(notificationLook('member_added').icon).toBe('group');
+    expect(notificationLook('member_removed').tone).toBe('rejected');
+    expect(notificationLook('share_changed').icon).toBe('factCheck');
     expect(notificationLook('something_new').icon).toBe('inbox');
   });
 });

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ExpensesTab } from '@/features/expenses/components/ExpensesTab';
 import { ArchiveGroupSheet } from '@/features/payments/components/ArchiveGroupSheet';
 import { BalancesTab } from '@/features/payments/components/BalancesTab';
-import { useDisplayName } from '@/features/people/hooks';
+import { useDisplayName, useMyPeople } from '@/features/people/hooks';
 import { cn } from '@/lib/cn';
 import {
   AppHeader,
@@ -20,18 +20,23 @@ import { useUserId } from '@/features/profile/hooks';
 import { formatDate } from '@/lib/dates';
 import { describeError } from '@/lib/queryClient';
 import { useGoBack } from '@/lib/useGoBack';
+import { AddedBanner } from './AddedBanner';
 import { DeleteGroupSheet } from './DeleteGroupSheet';
 import {
+  useAddGroupMembers,
   useGroup,
   useGroupLiveUpdates,
   useLeaveGroup,
+  usePeopleICanAdd,
   useRegenerateJoinCode,
+  useRemoveGroupMember,
   useSetGroupHidden,
   useSetJoinEnabled,
 } from '../hooks';
-import type { Group } from '../types';
+import type { AddMemberResult, DirectAddStatus, Group, GroupMember } from '../types';
 import { GroupCodeCard } from './GroupCodeCard';
 import { GroupNotFound } from './GroupReadyPage';
+import { AddResultsSummary, PeoplePicker } from './PeoplePicker';
 import { ShareGroupButton } from './ShareGroupButton';
 
 /**
@@ -43,7 +48,10 @@ export default function GroupPage() {
   const group = useGroup(id);
   useGroupLiveUpdates(id);
   const goBack = useGoBack('/');
-  const [sheet, setSheet] = useState<'code' | 'leave' | 'archive' | 'delete' | null>(null);
+  const [sheet, setSheet] = useState<'code' | 'leave' | 'archive' | 'delete' | 'addPeople' | null>(
+    null,
+  );
+  const [removing, setRemoving] = useState<GroupMember | null>(null);
   const [params, setParams] = useSearchParams();
   const tabParam = params.get('tab');
   const tab = tabParam === 'members' || tabParam === 'balances' ? tabParam : 'expenses';
@@ -71,6 +79,7 @@ export default function GroupPage() {
           {(g) =>
             g ? (
               <>
+                <AddedBanner group={g} me={me} />
                 {g.status === 'archived' && (
                   <p className="rounded-control bg-track px-4 py-3 text-small text-muted">
                     This group is archived. Everything stays readable, but nothing new can be added
@@ -117,7 +126,29 @@ export default function GroupPage() {
                   <BalancesTab group={g} me={me} />
                 ) : (
                   <>
-                    <MembersList group={g} />
+                    <MembersList group={g} onRemove={(m) => setRemoving(m)} />
+                    {g.status === 'active' && (
+                      <div className="flex flex-col gap-1.5">
+                        <Button
+                          fullWidth
+                          variant="primary"
+                          icon="add"
+                          disabled={
+                            !g.join_enabled &&
+                            !g.members.some((m) => m.user_id === me && m.role === 'creator')
+                          }
+                          onClick={() => setSheet('addPeople')}
+                        >
+                          Add people
+                        </Button>
+                        {!g.join_enabled &&
+                          !g.members.some((m) => m.user_id === me && m.role === 'creator') && (
+                            <p className="text-caption text-muted">
+                              Joining is paused. Only the creator can add people.
+                            </p>
+                          )}
+                      </div>
+                    )}
                     <Button
                       fullWidth
                       variant="secondary"
@@ -148,6 +179,12 @@ export default function GroupPage() {
                     </button>
                   </>
                 )}
+                <AddPeopleSheet
+                  group={g}
+                  open={sheet === 'addPeople'}
+                  onClose={() => setSheet(null)}
+                />
+                <RemoveMemberSheet group={g} member={removing} onClose={() => setRemoving(null)} />
                 <GroupCodeSheet group={g} open={sheet === 'code'} onClose={() => setSheet(null)} />
                 <ArchiveGroupSheet
                   group={g}
@@ -194,9 +231,25 @@ function ArchivedActions({ group, me }: { group: Group; me: string }) {
   );
 }
 
-function MembersList({ group }: { group: Group }) {
+function MembersList({
+  group,
+  onRemove,
+}: {
+  group: Group;
+  onRemove: (member: GroupMember) => void;
+}) {
   const me = useUserId();
   const { format } = useDisplayName();
+  const isCreator = group.members.some((m) => m.user_id === me && m.role === 'creator');
+
+  function addedByLabel(adderId: string | null | undefined): string | null {
+    if (!adderId) return null;
+    if (adderId === me) return 'Added by you';
+    const adder = group.everyone.find((x) => x.user_id === adderId);
+    const shown = format(adderId, adder?.profile?.full_name ?? 'a member');
+    return `Added by ${shown.main}`;
+  }
+
   return (
     <section aria-labelledby="members-heading">
       <h2 id="members-heading" className="mb-2 text-heading font-semibold">
@@ -207,13 +260,14 @@ function MembersList({ group }: { group: Group }) {
           const real = m.profile?.full_name ?? 'Member';
           const isMe = m.user_id === me;
           const shown = format(m.user_id, real);
+          const addedLine = addedByLabel(m.added_by);
           const content = (
             <>
               <Avatar
                 name={real}
                 seed={m.user_id}
                 size="sm"
-                className="size-10 border-0 text-label font-semibold"
+                className="size-10 shrink-0 border-0 text-label font-semibold"
               />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-heading font-medium">
@@ -222,7 +276,9 @@ function MembersList({ group }: { group: Group }) {
                 {!isMe && shown.secondary && (
                   <p className="truncate text-caption text-muted">{shown.secondary}</p>
                 )}
-                <p className="text-small text-muted">Joined {formatDate(m.joined_at)}</p>
+                <p className="truncate text-small text-muted">
+                  {addedLine ? `${addedLine} · ` : ''}Joined {formatDate(m.joined_at)}
+                </p>
               </div>
               {m.role === 'creator' && (
                 <span className="shrink-0 rounded-full bg-primary-tint px-2 py-0.5 text-caption font-semibold text-primary">
@@ -233,22 +289,197 @@ function MembersList({ group }: { group: Group }) {
             </>
           );
           return (
-            <li key={m.user_id}>
+            <li key={m.user_id} className="flex items-center">
               {isMe ? (
-                <div className="flex min-h-14 items-center gap-3 px-4 py-3">{content}</div>
+                <div className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-3">
+                  {content}
+                </div>
               ) : (
                 <Link
                   to={`/people/${m.user_id}`}
-                  className="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-bg"
+                  className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-3 hover:bg-bg"
                 >
                   {content}
                 </Link>
+              )}
+              {isCreator && group.status === 'active' && !isMe && (
+                <button
+                  type="button"
+                  onClick={() => onRemove(m)}
+                  aria-label={`Remove ${shown.main}`}
+                  className="mr-2 min-h-11 shrink-0 rounded-control px-3 text-small font-semibold text-rejected hover:bg-bg"
+                >
+                  Remove
+                </button>
               )}
             </li>
           );
         })}
       </ul>
     </section>
+  );
+}
+
+function AddPeopleSheet({
+  group,
+  open,
+  onClose,
+}: {
+  group: Group;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const me = useUserId();
+  const peopleQuery = useMyPeople();
+  const canAddQuery = usePeopleICanAdd(group.id, open);
+  const addMembers = useAddGroupMembers(group.id);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [results, setResults] = useState<AddMemberResult[] | null>(null);
+
+  const statuses = useMemo(() => {
+    const map = new Map<string, DirectAddStatus | string>();
+    for (const row of canAddQuery.data ?? []) {
+      map.set(row.person_id, row.status);
+    }
+    return map;
+  }, [canAddQuery.data]);
+
+  function togglePerson(personId: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(personId)) next.delete(personId);
+      else next.add(personId);
+      return next;
+    });
+  }
+
+  function close() {
+    setSelected(new Set());
+    setResults(null);
+    addMembers.reset();
+    onClose();
+  }
+
+  async function submit() {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    try {
+      const res = await addMembers.mutateAsync(ids);
+      setResults(res);
+      setSelected(new Set());
+    } catch {
+      // shown from addMembers.isError
+    }
+  }
+
+  return (
+    <Sheet open={open} onClose={close} title="Add people">
+      {results ? (
+        <div className="flex flex-col gap-4">
+          <AddResultsSummary
+            results={results}
+            people={peopleQuery.data ?? []}
+            members={group.everyone}
+            me={me}
+          />
+          <Button fullWidth onClick={close}>
+            Done
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {peopleQuery.isPending || canAddQuery.isPending ? (
+            <p className="rounded-control bg-track px-4 py-3 text-small text-muted">
+              Loading your People list…
+            </p>
+          ) : peopleQuery.isError || canAddQuery.isError ? (
+            <div className="flex flex-col gap-3">
+              <FormMessage>{describeError(canAddQuery.error ?? peopleQuery.error)}</FormMessage>
+              <Button
+                variant="secondary"
+                fullWidth
+                onClick={() => {
+                  void peopleQuery.refetch();
+                  void canAddQuery.refetch();
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="max-h-[55dvh] overflow-y-auto pr-0.5">
+                <PeoplePicker
+                  people={peopleQuery.data ?? []}
+                  statuses={statuses}
+                  selected={selected}
+                  onToggle={togglePerson}
+                  hideAlreadyMember
+                  disabled={addMembers.isPending}
+                  me={me}
+                />
+              </div>
+              {addMembers.isError && <FormMessage>{describeError(addMembers.error)}</FormMessage>}
+              <Button
+                fullWidth
+                loading={addMembers.isPending}
+                disabled={selected.size === 0 || addMembers.isPending}
+                onClick={() => void submit()}
+              >
+                {selected.size > 0 ? `Add ${selected.size} to group` : 'Select people to add'}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+function RemoveMemberSheet({
+  group,
+  member,
+  onClose,
+}: {
+  group: Group;
+  member: GroupMember | null;
+  onClose: () => void;
+}) {
+  const remove = useRemoveGroupMember(group.id);
+  const { format } = useDisplayName();
+  const real = member?.profile?.full_name ?? 'this member';
+  const shown = member ? format(member.user_id, real) : null;
+  const label = shown?.secondary ? `${shown.main} (${shown.secondary})` : (shown?.main ?? real);
+
+  function close() {
+    remove.reset();
+    onClose();
+  }
+
+  return (
+    <Sheet
+      open={Boolean(member)}
+      onClose={close}
+      title={`Remove ${label}?`}
+      description="They can be removed only when their balance in this group is zero and nothing is waiting. They can rejoin with the current QR code or ID, unless you make a new code."
+    >
+      {remove.isError && <FormMessage>{describeError(remove.error)}</FormMessage>}
+      <Button
+        fullWidth
+        variant="danger"
+        loading={remove.isPending}
+        disabled={remove.isPending}
+        onClick={() => {
+          if (!member) return;
+          remove.mutate(member.user_id, { onSuccess: close });
+        }}
+      >
+        Remove from group
+      </Button>
+      <Button fullWidth variant="secondary" disabled={remove.isPending} onClick={close}>
+        Cancel
+      </Button>
+    </Sheet>
   );
 }
 
