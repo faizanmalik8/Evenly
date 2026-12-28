@@ -581,6 +581,7 @@ function WaitingSettlementCard({
   const iSent = s.payer_id === me;
   const isEven = s.amount === 0;
   const saved = settlementSummary(s, me);
+  const senderLabel = otherName !== s.payer_name ? `${otherName} (${s.payer_name})` : s.payer_name;
 
   async function confirm() {
     try {
@@ -605,15 +606,15 @@ function WaitingSettlementCard({
   return (
     <Card className="flex flex-col gap-3 border-waiting/30" aria-label="Waiting settlement">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-heading font-semibold">
+        <div className="min-w-0">
+          <p className="text-heading font-semibold break-words">
             {iSent
               ? isEven
                 ? `Waiting for ${otherName} to confirm settling up`
                 : `You sent ${formatRs(s.amount)} to ${otherName}`
               : isEven
-                ? `${s.payer_name} wants to settle up with you`
-                : `${s.payer_name} says they paid you ${formatRs(s.amount)}`}
+                ? `${senderLabel} wants to settle up with you`
+                : `${senderLabel} says they paid you ${formatRs(s.amount)}`}
           </p>
           <p className="text-caption text-muted">{formatDateTime(s.created_at)}</p>
         </div>

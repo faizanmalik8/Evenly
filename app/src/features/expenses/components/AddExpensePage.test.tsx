@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { displayName, sameNameKeys } from '@/features/people/people';
+import type { Person } from '@/features/people/types';
 import type { NewExpense } from '../types';
 import AddExpensePage from './AddExpensePage';
 
@@ -12,19 +14,31 @@ const member = (user_id: string, full_name: string) => ({
   joined_at: '2026-12-01T00:00:00Z',
   profile: { full_name, phone: null },
 });
-const group = {
+let group = {
   id: 'g1',
   name: 'Murree Trip',
   status: 'active',
   members: [member('ali', 'Ali'), member('sara', 'Sara'), member('omar', 'Omar')],
   everyone: [],
 };
+let myPeople: Person[] = [];
 
 const mutate = vi.fn();
 vi.mock('@/features/groups/hooks', () => ({
   useGroup: () => ({ status: 'success', data: group, isPending: false, isError: false }),
 }));
 vi.mock('@/features/profile/hooks', () => ({ useUserId: () => 'ali' }));
+vi.mock('@/features/people/hooks', () => ({
+  useDisplayName: () => {
+    const sameNames = sameNameKeys(myPeople);
+    return {
+      people: myPeople,
+      sameNames,
+      format: (personId: string, fallback: string) =>
+        displayName(personId, fallback, myPeople, 'ali', sameNames),
+    };
+  },
+}));
 vi.mock('../hooks', () => ({
   useMyCategories: () => ({
     status: 'success',
@@ -50,7 +64,17 @@ function renderPage() {
 }
 
 describe('Add expense', () => {
-  beforeEach(() => mutate.mockReset());
+  beforeEach(() => {
+    mutate.mockReset();
+    myPeople = [];
+    group = {
+      id: 'g1',
+      name: 'Murree Trip',
+      status: 'active',
+      members: [member('ali', 'Ali'), member('sara', 'Sara'), member('omar', 'Omar')],
+      everyone: [],
+    };
+  });
 
   it('walks through all six steps and saves the NOTES rounding example', async () => {
     const user = userEvent.setup();
@@ -163,5 +187,45 @@ describe('Add expense', () => {
       { name: 'Food', price: 1200, sharers: ['ali', 'sara', 'omar'] },
       { name: 'Cold drinks', price: 300, sharers: ['ali', 'omar'] },
     ]);
+  });
+
+  it('tells two people with the same real name apart by nickname or ••567', async () => {
+    const user = userEvent.setup();
+    group = {
+      id: 'g1',
+      name: 'Murree Trip',
+      status: 'active',
+      members: [member('ali', 'Ali'), member('u1', 'Bilal Khan'), member('u2', 'Bilal Khan')],
+      everyone: [],
+    };
+    myPeople = [
+      {
+        person_id: 'u1',
+        full_name: 'Bilal Khan',
+        phone: '+923001234567',
+        is_favorite: false,
+        nickname: 'Bilal Office',
+        last_together_at: null,
+        shares_group: true,
+      },
+      {
+        person_id: 'u2',
+        full_name: 'Bilal Khan',
+        phone: '+923009876890',
+        is_favorite: false,
+        nickname: null,
+        last_together_at: null,
+        shares_group: true,
+      },
+    ];
+
+    renderPage();
+    await user.type(screen.getByLabelText('Total amount'), '600');
+    await user.type(screen.getByLabelText('Title'), 'Tea');
+    await user.click(screen.getByRole('radio', { name: 'Food' }));
+    await user.click(screen.getByRole('button', { name: /Next: Who paid/ }));
+
+    expect(screen.getByText('Bilal Office')).toBeInTheDocument();
+    expect(screen.getByText('Bilal Khan ••890')).toBeInTheDocument();
   });
 });
