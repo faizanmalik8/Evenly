@@ -12,6 +12,8 @@ vi.mock('../hooks', () => ({
   useChangeExpense: () => idle,
   useDecideChange: () => idle,
   useCancelChange: () => idle,
+  usePreviewBillReview: () => idle,
+  useRequestBillReview: () => idle,
   useMyCategories: () => ({ data: [] }),
 }));
 
@@ -95,7 +97,7 @@ describe('change section', () => {
 
   it('a participant asks for changes', () => {
     renderAs('sara');
-    expect(screen.getByRole('link', { name: 'Request change' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Something wrong?' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Request delete' })).toBeInTheDocument();
   });
 

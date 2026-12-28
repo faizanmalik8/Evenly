@@ -76,12 +76,16 @@ export type ChangeApproval = {
   decided_at: string | null;
 };
 
+export type ReviewType = 'not_on_bill' | 'wrong_share';
+
 export type ChangeRequest = {
   id: string;
   expense_id: string;
   requested_by: string;
   kind: 'edit' | 'delete';
   proposed: ExpenseSnapshot | Record<string, never>;
+  review_type?: ReviewType | null;
+  reason?: string | null;
   status: RequestStatus;
   created_at: string;
   approvals: ChangeApproval[];

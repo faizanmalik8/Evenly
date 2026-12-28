@@ -11,8 +11,10 @@ import {
   fetchGroupExpenses,
   fetchMyCategories,
   fetchPendingChange,
+  previewBillReview,
+  requestBillReview,
 } from './api';
-import type { ExpenseSnapshot } from './types';
+import type { ExpenseSnapshot, ReviewType } from './types';
 
 export const expenseKeys = {
   all: ['expenses'] as const,
@@ -86,6 +88,8 @@ function useRefreshExpenses() {
       qc.invalidateQueries({ queryKey: expenseKeys.all }),
       qc.invalidateQueries({ queryKey: groupKeys.all }),
       qc.invalidateQueries({ queryKey: ['people'] }),
+      qc.invalidateQueries({ queryKey: ['payments'] }),
+      qc.invalidateQueries({ queryKey: ['notifications'] }),
     ]);
 }
 
@@ -117,4 +121,27 @@ export function useDecideChange() {
 export function useCancelChange() {
   const refresh = useRefreshExpenses();
   return useMutation({ mutationFn: cancelChange, onSuccess: refresh });
+}
+
+export function usePreviewBillReview(expenseId: string) {
+  return useMutation({
+    mutationFn: ({ type, amount }: { type: ReviewType; amount?: number | null }) =>
+      previewBillReview(expenseId, type, amount),
+  });
+}
+
+export function useRequestBillReview(expenseId: string) {
+  const refresh = useRefreshExpenses();
+  return useMutation({
+    mutationFn: ({
+      type,
+      amount,
+      reason,
+    }: {
+      type: ReviewType;
+      amount?: number | null;
+      reason?: string | null;
+    }) => requestBillReview(expenseId, type, amount, reason),
+    onSuccess: refresh,
+  });
 }

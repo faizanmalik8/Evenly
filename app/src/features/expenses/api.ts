@@ -134,18 +134,29 @@ export async function fetchPendingChangeExpenseIds(expenseIds: string[]): Promis
 
 /** The change waiting for approval on a bill, if any. */
 export async function fetchPendingChange(expenseId: string): Promise<ChangeRequest | null> {
+  const selectV2 =
+    'id, expense_id, requested_by, kind, proposed, review_type, reason, status, created_at, approvals:expense_change_approvals ( funder_id, decision, reason, decided_at )';
+  const selectV1 =
+    'id, expense_id, requested_by, kind, proposed, status, created_at, approvals:expense_change_approvals ( funder_id, decision, reason, decided_at )';
   try {
-    const data = unwrap(
-      await getSupabase()
-        .from('expense_change_requests')
-        .select(
-          'id, expense_id, requested_by, kind, proposed, status, created_at, approvals:expense_change_approvals ( funder_id, decision, reason, decided_at )',
-        )
-        .eq('expense_id', expenseId)
-        .eq('status', 'pending')
-        .maybeSingle(),
-    );
-    return (data as ChangeRequest | null) ?? null;
+    const res = await getSupabase()
+      .from('expense_change_requests')
+      .select(selectV2)
+      .eq('expense_id', expenseId)
+      .eq('status', 'pending')
+      .maybeSingle();
+    if (res.error && (res.error.code === '42703' || res.error.code === 'PGRST204')) {
+      const fallback = unwrap(
+        await getSupabase()
+          .from('expense_change_requests')
+          .select(selectV1)
+          .eq('expense_id', expenseId)
+          .eq('status', 'pending')
+          .maybeSingle(),
+      );
+      return (fallback as ChangeRequest | null) ?? null;
+    }
+    return (unwrap(res) as ChangeRequest | null) ?? null;
   } catch (e) {
     return explainMissing(e);
   }
@@ -207,6 +218,24 @@ export async function decideChange(
 
 export async function cancelChange(requestId: string): Promise<void> {
   unwrap(await getSupabase().rpc('cancel_expense_change', { p_request: requestId }));
+}
+
+export async function previewBillReview(
+  expenseId: string,
+  type: 'not_on_bill' | 'wrong_share',
+  amount?: number | null,
+): Promise<ExpenseSnapshot> {
+  try {
+    return unwrap(
+      await getSupabase().rpc('preview_bill_review', {
+        p_expense: expenseId,
+        p_type: type,
+        p_amount: amount ?? null,
+      }),
+    ) as ExpenseSnapshot;
+  } catch (e) {
+    return explainMissing(e);
+  }
 }
 
 export async function requestBillReview(
