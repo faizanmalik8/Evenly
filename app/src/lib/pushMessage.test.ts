@@ -31,8 +31,9 @@ describe('readPush', () => {
     expect(readPush({ data: { url: 'https://evil.example', title: 7 } }).url).toBe('/inbox');
   });
 
-  it('opens only group screens and exact /people/<uuid> links', () => {
+  it('opens only group screens, exact /people/<uuid> links, and exact /', () => {
     const uuid = '11111111-2222-3333-4444-555555555555';
+    expect(safePushUrl('/')).toBe('/');
     expect(safePushUrl('/groups/g?tab=balances')).toBe('/groups/g?tab=balances');
     expect(safePushUrl(`/people/${uuid}`)).toBe(`/people/${uuid}`);
     for (const u of [

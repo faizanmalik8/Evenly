@@ -180,6 +180,14 @@ Event
 	The person who sent it
 	Total settlement outdated (covered bill changed)
 	Both people, except the person who made the change
+	Added directly to a group
+	The added person (one notification opening the group) and existing active members (one summary notification per action)
+	Removed from a group by the creator
+	The removed person (opens Home)
+	Directly added person declined ("I'm not part of this")
+	The person who added them, if still an active member
+	Share changed on an edited bill
+	Each participant whose share changed (or was added/removed), except the requester and the person who approved or edited
 	G. Personal spending tracking
 ID
 	Feature

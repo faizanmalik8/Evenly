@@ -14,7 +14,12 @@ export type NotificationType =
   | 'settlement_sent'
   | 'settlement_confirmed'
   | 'settlement_rejected'
-  | 'settlement_outdated';
+  | 'settlement_outdated'
+  | 'member_added'
+  | 'members_added_summary'
+  | 'member_removed'
+  | 'member_declined_group'
+  | 'share_changed';
 
 export type NotificationData = {
   group_id?: string;

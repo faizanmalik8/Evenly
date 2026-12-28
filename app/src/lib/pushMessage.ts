@@ -7,10 +7,10 @@ export type PushView = { title: string; body: string; url: string; tag: string }
 
 const PEOPLE_URL = /^\/people\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Only in-app group screens, exact /people/<uuid> links, or the inbox are opened from a push. */
+/** Only in-app group screens, exact /people/<uuid> links, exact '/', or the inbox are opened from a push. */
 export function safePushUrl(url: unknown): string {
   if (typeof url !== 'string') return '/inbox';
-  if (/^\/groups\/[A-Za-z0-9/?=&_-]*$/.test(url) || PEOPLE_URL.test(url)) return url;
+  if (url === '/' || /^\/groups\/[A-Za-z0-9/?=&_-]*$/.test(url) || PEOPLE_URL.test(url)) return url;
   return '/inbox';
 }
 

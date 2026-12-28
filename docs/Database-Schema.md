@@ -335,6 +335,8 @@ create table expense_change_requests (
   requested_by uuid not null references profiles(id),
   kind         text not null check (kind in ('edit','delete')),
   proposed     jsonb not null,          -- the new bill, same shape as create_expense input
+  review_type  text check (review_type in ('not_on_bill', 'wrong_share')), -- null for normal edits
+  reason       text check (reason is null or char_length(reason) <= 200),
   -- at most one pending request per expense (unique partial index)
   status       request_status not null default 'pending',
   created_at   timestamptz not null default now(),
@@ -371,7 +373,9 @@ create table notifications (
   type       text not null,             -- member_joined, expense_added, change_requested, change_approved,
                                         -- change_rejected, payment_sent, payment_confirmed, payment_rejected,
                                         -- balance_overdue, settlement_sent, settlement_confirmed,
-                                        -- settlement_rejected, settlement_outdated (check constraint)
+                                        -- settlement_rejected, settlement_outdated, member_added,
+                                        -- members_added_summary, member_removed, member_declined_group,
+                                        -- share_changed (check constraint)
   -- title = headline ("Ali added Dinner, Rs 1,200"); body = detail · group name; data.url = screen to open
   title      text not null,
   body       text not null,
@@ -458,6 +462,12 @@ Name
 	my_people(), set_person_favorite(person_id, on), set_person_nickname(person_id, nickname)
 	Functions (security definer)
 	Private People list (NOTES 2026-12-28): single-query lookup of people from non-deleted groups I am an active member of plus saved people, with live last_together_at (Recent is never stored) and phone only when shares_group is true; star/nickname mutations use a per-user advisory lock (max 50 favourites, 500 saved people) and delete empty rows
+	people_i_can_add(group_id), add_group_members(group_id, people), create_group_with_people(name, people), answer_group_add(group_id, stay), remove_group_member(group_id, person)
+	Functions (security definer)
+	Direct add & member management (NOTES 2026-12-28, migration 20261229120000): shared direct_add_status() helper returns ok, already_member, left_before, setting_off, joining_paused, removed_by_creator, no_shared_group, or not_allowed (missing/deleted group only). Max 30 per action and 100 actual adds per 24h (over-limit people return limit_reached without losing the group). group_members.added_by and removed_by reference auth.users (not public.profiles) so PostgREST embedding stays unambiguous. answer_group_add(false) calls leave_group() so creator handoff always runs
+	preview_bill_review(expense_id, type, amount), request_bill_review(expense_id, type, amount, reason), request_group_bill_reviews(group_id, reason)
+	Functions (security definer)
+	Bill review requests (NOTES 2026-12-28, migration 20261229120000): server-built proposals for 'not_on_bill' and 'wrong_share' (shared build_bill_review_proposal helper), max 3 per person per bill (excluding cancelled/outdated), required reject reason in decide_expense_change, share_changed notifications in perform_expense_change, and 14-day overdue-reminder pause in send_overdue_reminders
 	regenerate_join_code(group_id)
 	Function
 	Issues a new code and invalidates the old one
