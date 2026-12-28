@@ -159,6 +159,15 @@ export function searchPeople(people: readonly Person[], query: string): Person[]
   const q = query.trim().replace(/\s+/g, ' ').toLowerCase();
   if (!q) return [];
   const qDigits = q.replace(/\D/g, '');
+  const phoneNeedles: string[] = [];
+  if (/^[\d\s+\-()]+$/.test(q) && qDigits.length >= 3) {
+    phoneNeedles.push(qDigits);
+    if (qDigits.startsWith('0092')) {
+      phoneNeedles.push(`92${qDigits.slice(4)}`);
+    } else if (qDigits.startsWith('0')) {
+      phoneNeedles.push(`92${qDigits.slice(1)}`);
+    }
+  }
   const sameNames = sameNameKeys(people);
   const labelOf = (p: Person) =>
     displayName(p.person_id, p.full_name, people, undefined, sameNames).main;
@@ -169,13 +178,11 @@ export function searchPeople(people: readonly Person[], query: string): Person[]
     if (seen.has(p.person_id)) continue;
     const nick = p.nickname?.trim().replace(/\s+/g, ' ').toLowerCase() ?? '';
     const real = p.full_name.trim().replace(/\s+/g, ' ').toLowerCase();
-    const phone = p.phone?.toLowerCase() ?? '';
-    const phoneDigits = phone.replace(/\D/g, '');
+    const phoneDigits = p.phone?.replace(/\D/g, '') ?? '';
     const hit =
       nick.includes(q) ||
       real.includes(q) ||
-      phone.includes(q) ||
-      (qDigits.length > 0 && phoneDigits.includes(qDigits));
+      (phoneNeedles.length > 0 && phoneNeedles.some((n) => phoneDigits.includes(n)));
     if (hit) {
       seen.add(p.person_id);
       matches.push(p);

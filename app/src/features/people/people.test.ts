@@ -142,13 +142,23 @@ describe('searchPeople and helpers', () => {
       nickname: 'Office Ali',
       phone: '+923001234567',
     }),
-    person({ person_id: 'p2', full_name: 'Sara Ahmed', phone: '+923219876543' }),
+    person({
+      person_id: 'p2',
+      full_name: 'Sara Ahmed',
+      nickname: 'Flat 2',
+      phone: '+923219876543',
+    }),
   ];
 
-  it('matches nickname, real name and phone ignoring case and extra spaces', () => {
+  it('matches nickname, real name and Pakistani phone formats without matching digits inside name queries', () => {
     expect(searchPeople(people, '  OFFICE   ali ').map((p) => p.person_id)).toEqual(['p1']);
     expect(searchPeople(people, 'sara').map((p) => p.person_id)).toEqual(['p2']);
     expect(searchPeople(people, '321 9876').map((p) => p.person_id)).toEqual(['p2']);
+    for (const q of ['0300', '03001234567', '0300 1234567', '+92300', '0092300', '567']) {
+      expect(searchPeople(people, q).map((p) => p.person_id)).toEqual(['p1']);
+    }
+    expect(searchPeople(people, 'Flat 2').map((p) => p.person_id)).toEqual(['p2']);
+    expect(searchPeople(people, 'Umar 2')).toEqual([]);
     expect(searchPeople(people, 'zzz')).toEqual([]);
   });
 
