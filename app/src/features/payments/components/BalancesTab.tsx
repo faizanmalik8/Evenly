@@ -13,6 +13,7 @@ import {
 import { fullName } from '@/features/expenses/people';
 import { useMyGroups } from '@/features/groups/hooks';
 import type { Group } from '@/features/groups/types';
+import { useDisplayName } from '@/features/people/hooks';
 import { formatDateTime } from '@/lib/dates';
 import { formatRs } from '@/lib/money';
 import { describeError } from '@/lib/queryClient';
@@ -70,7 +71,9 @@ function Balances({
   pairs: PairBalance[];
   payments: Payment[];
 }) {
-  const name = (u: string) => (u === me ? 'You' : fullName(group, u));
+  const { format } = useDisplayName();
+  const shown = (u: string) => format(u, fullName(group, u));
+  const name = (u: string) => (u === me ? 'You' : shown(u).main);
   const { owe, owed } = myLines(pairs, me);
   const toAnswer = payments.filter((p) => p.status === 'pending' && p.receiver_id === me);
   const active = group.status === 'active';
@@ -114,7 +117,12 @@ function Balances({
             Payments to confirm
           </h2>
           {toAnswer.map((p) => (
-            <AnswerCard key={p.id} payment={p} payerName={name(p.payer_id)} />
+            <AnswerCard
+              key={p.id}
+              payment={p}
+              payerName={shown(p.payer_id).main}
+              payerRealName={shown(p.payer_id).realName}
+            />
           ))}
         </section>
       )}
@@ -131,17 +139,21 @@ function Balances({
               const waiting = waitingTo(payments, me, l.userId);
               const pendingTotal = pendingSettlementForPair(allSettlements, me, l.userId);
               const multiGroup = openGroupCountWith(allPairs, myGroups, me, l.userId) > 1;
+              const person = shown(l.userId);
               return (
                 <div key={l.userId} className="flex items-center gap-3 px-4 py-3">
-                  <PersonAvatar id={l.userId} name={name(l.userId)} />
+                  <PersonAvatar id={l.userId} name={person.realName} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-heading font-medium">{name(l.userId)}</p>
+                    <p className="truncate text-heading font-medium">{person.main}</p>
+                    {person.secondary && (
+                      <p className="truncate text-caption text-muted">{person.secondary}</p>
+                    )}
                     <p className="text-small font-semibold text-owe">
                       You owe {formatRs(l.amount)}
                     </p>
                     {waiting > 0 && (
                       <p className="text-small text-muted">
-                        {formatRs(waiting)} sent, waiting for {name(l.userId)}
+                        {formatRs(waiting)} sent, waiting for {person.main}
                       </p>
                     )}
                     {multiGroup && !pendingTotal && (
@@ -188,11 +200,15 @@ function Balances({
           <ListGroup>
             {owed.map((l) => {
               const multiGroup = openGroupCountWith(allPairs, myGroups, me, l.userId) > 1;
+              const person = shown(l.userId);
               return (
                 <div key={l.userId} className="flex items-center gap-3 px-4 py-3">
-                  <PersonAvatar id={l.userId} name={name(l.userId)} />
+                  <PersonAvatar id={l.userId} name={person.realName} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-heading font-medium">{name(l.userId)}</p>
+                    <p className="truncate text-heading font-medium">{person.main}</p>
+                    {person.secondary && (
+                      <p className="truncate text-caption text-muted">{person.secondary}</p>
+                    )}
                     <p className="text-small font-semibold text-owed">
                       Owes you {formatRs(l.amount)}
                     </p>
@@ -276,12 +292,21 @@ function PaymentRow({
   );
 }
 
-/** E4: the funder confirms or rejects (reason required). */
-function AnswerCard({ payment: p, payerName }: { payment: Payment; payerName: string }) {
+/** E4: the funder confirms or rejects (reason required). Always shows real name too. */
+function AnswerCard({
+  payment: p,
+  payerName,
+  payerRealName,
+}: {
+  payment: Payment;
+  payerName: string;
+  payerRealName: string;
+}) {
   const respond = useRespondPayment();
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
+  const label = payerName !== payerRealName ? `${payerName} (${payerRealName})` : payerName;
 
   function reject() {
     if (!reason.trim()) {
@@ -296,9 +321,9 @@ function AnswerCard({ payment: p, payerName }: { payment: Payment; payerName: st
 
   return (
     <Card className="flex flex-col gap-3 border-waiting/30">
-      <div>
-        <p className="text-heading font-semibold">
-          {payerName} says they paid you {formatRs(p.amount)}
+      <div className="min-w-0">
+        <p className="text-heading font-semibold break-words">
+          {label} says they paid you {formatRs(p.amount)}
         </p>
         <p className="text-caption text-muted">{formatDateTime(p.created_at)}</p>
       </div>

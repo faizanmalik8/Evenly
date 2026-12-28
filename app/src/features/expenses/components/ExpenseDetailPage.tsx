@@ -2,6 +2,7 @@ import { useParams } from 'react-router-dom';
 import { AppHeader, Card, EmptyState, Icon, QueryBoundary } from '@/components/ui';
 import { useGroup } from '@/features/groups/hooks';
 import { ShareBillOnWhatsApp } from '@/features/payments/components/WhatsApp';
+import { useDisplayName } from '@/features/people/hooks';
 import type { Group } from '@/features/groups/types';
 import { useUserId } from '@/features/profile/hooks';
 import { cn } from '@/lib/cn';
@@ -11,7 +12,7 @@ import { formatExact } from '@/lib/split';
 import { useGoBack } from '@/lib/useGoBack';
 import { useExpense } from '../hooks';
 import type { Expense, ExpenseShare } from '../types';
-import { fullName, nameIn } from '../people';
+import { fullName } from '../people';
 import { ExpenseChangeSection, ExpenseHistory } from './ExpenseChanges';
 import { CategoryIcon, ListCard } from './parts';
 
@@ -77,7 +78,9 @@ function Detail({
   group: Group;
   me: string | undefined;
 }) {
-  const name = (u: string) => nameIn(group, me, u);
+  const { format } = useDisplayName();
+  const shown = (u: string) => format(u, fullName(group, u));
+  const name = (u: string) => (u === me ? 'You' : shown(u).main);
   const funders = new Set(e.payers.map((p) => p.user_id));
   const sharesTotal = e.shares.reduce((s, x) => s + x.share_amount, 0);
   const extra = sharesTotal - e.total_amount;
@@ -162,14 +165,17 @@ function Detail({
           {e.shares.map((s) => {
             const note = exactText(s);
             const mineToPay = s.user_id === me && !funders.has(s.user_id);
+            const person = shown(s.user_id);
             return (
               <li key={s.user_id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
                   <p className="truncate text-heading font-medium">
-                    {fullName(group, s.user_id)}
-                    {s.user_id === me && ' (You)'}
+                    {s.user_id === me ? `${person.realName} (You)` : person.main}
                     {funders.has(s.user_id) && ' (Paid)'}
                   </p>
+                  {s.user_id !== me && person.secondary && (
+                    <p className="truncate text-caption text-muted">{person.secondary}</p>
+                  )}
                   {note && <p className="text-caption text-muted">{note}</p>}
                 </div>
                 <span

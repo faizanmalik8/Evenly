@@ -10,6 +10,8 @@ import {
   fetchMyWaitingPayments,
 } from '@/features/payments/api';
 import { paymentKeys } from '@/features/payments/hooks';
+import { fetchMyPeople } from '@/features/people/api';
+import { peopleKeys } from '@/features/people/hooks';
 
 /**
  * Speed (NOTES 2026-12-19): start loading what the next screen needs before it is opened.
@@ -31,6 +33,10 @@ export function prefetchHome(qc: QueryClient, me: string) {
   void qc.prefetchQuery({
     queryKey: paymentKeys.mySettlements(me),
     queryFn: fetchMySettlements,
+  });
+  void qc.prefetchQuery({
+    queryKey: peopleKeys.list(me),
+    queryFn: fetchMyPeople,
   });
   void qc.prefetchQuery({
     queryKey: expenseKeys.categories(me),

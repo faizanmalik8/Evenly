@@ -2,7 +2,7 @@ import { forwardRef } from 'react';
 import { Input, type InputProps } from '@/components/ui/Input';
 import { PK_PREFIX } from '@/lib/phone';
 
-/** Mobile number field: fixed +92 in front; the user types the 10 digits that start with 3. */
+/** Mobile number field: accepts 3001234567, 0300 1234567, +923001234567, 00923001234567, etc. */
 type PhoneInputProps = Omit<InputProps, 'prefix' | 'type' | 'label'> & { label?: string };
 
 export const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(function PhoneInput(
@@ -15,11 +15,11 @@ export const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(function
       label={label}
       prefix={PK_PREFIX}
       type="tel"
-      inputMode="numeric"
-      autoComplete="tel-national"
-      placeholder="3001234567"
-      maxLength={13}
-      hint={hint ?? 'Type the number after +92, starting with 3'}
+      inputMode="tel"
+      autoComplete="tel"
+      placeholder="0300 1234567"
+      maxLength={20}
+      hint={hint ?? 'e.g. 0300 1234567 or 3001234567'}
       {...rest}
     />
   );

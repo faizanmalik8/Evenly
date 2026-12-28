@@ -12,6 +12,7 @@ import {
 import { GroupNotFound } from '@/features/groups/components/GroupReadyPage';
 import { useGroup } from '@/features/groups/hooks';
 import type { Group } from '@/features/groups/types';
+import { useDisplayName } from '@/features/people/hooks';
 import { useUserId } from '@/features/profile/hooks';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/dates';
@@ -124,9 +125,17 @@ export function ExpenseWizard({
   saveNote,
 }: WizardProps) {
   const goBack = useGoBack(`/groups/${group.id}`);
+  const { format } = useDisplayName();
   const members = useMemo<Member[]>(
-    () => group.members.map((m) => ({ id: m.user_id, name: m.profile?.full_name ?? 'Member' })),
-    [group.members],
+    () =>
+      group.members.map((m) => {
+        const real = m.profile?.full_name ?? 'Member';
+        return {
+          id: m.user_id,
+          name: m.user_id === me ? real : format(m.user_id, real).main,
+        };
+      }),
+    [group.members, me, format],
   );
   const [draft, setDraft] = useState(
     () =>

@@ -2,6 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { EmptyState, QueryBoundary } from '@/components/ui';
 import { useGroup } from '@/features/groups/hooks';
 import type { Group } from '@/features/groups/types';
+import { useDisplayName } from '@/features/people/hooks';
 import { useUserId } from '@/features/profile/hooks';
 import { draftFromSnapshot, snapshotOf } from '../changes';
 import { toNewExpense } from '../draft';
@@ -55,9 +56,10 @@ function EditWizard({ group, expense, me }: { group: Group; expense: Expense; me
   const navigate = useNavigate();
   const change = useChangeExpense(expense.id);
   const direct = expense.payers.every((p) => p.user_id === me);
+  const { format } = useDisplayName();
   const funders = expense.payers
     .filter((p) => p.user_id !== me)
-    .map((p) => fullName(group, p.user_id))
+    .map((p) => format(p.user_id, fullName(group, p.user_id)).main)
     .join(' and ');
   const detail = `/groups/${group.id}/expenses/${expense.id}`;
 

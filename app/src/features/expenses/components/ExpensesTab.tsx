@@ -5,9 +5,10 @@ import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/dates';
 import { formatRs } from '@/lib/money';
 import { useGroupSummary } from '@/features/payments/hooks';
+import { useDisplayName } from '@/features/people/hooks';
 import { useGroupExpenses } from '../hooks';
 import type { Expense } from '../types';
-import { myPosition, nameIn } from '../people';
+import { fullName, myPosition } from '../people';
 import { CategoryIcon } from './parts';
 
 /**
@@ -84,7 +85,10 @@ function ExpenseCard({
   group: Group;
   me: string | undefined;
 }) {
-  const payers = e.payers.map((p) => nameIn(group, me, p.user_id)).join(' & ');
+  const { format } = useDisplayName();
+  const payers = e.payers
+    .map((p) => (p.user_id === me ? 'You' : format(p.user_id, fullName(group, p.user_id)).main))
+    .join(' & ');
   const position = myPosition(e, me);
   return (
     <Link

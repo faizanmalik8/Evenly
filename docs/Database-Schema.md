@@ -5,7 +5,7 @@ Postgres on Supabase. All amounts are whole PKR rupees stored as integers. All t
 Area
 	Tables
 	Identity
-	profiles, device_tokens, payment_methods
+	profiles, device_tokens, payment_methods, saved_people (private People list, replaces Friends)
 	Friends
 	friendships
 	Groups
@@ -89,6 +89,22 @@ create table friendships (
 -- one row per pair, whichever way round the request was sent
 create unique index friendship_pair on friendships
   (least(requester_id, addressee_id), greatest(requester_id, addressee_id));
+
+
+-- Private People list (NOTES 2026-12-28, migration 20261228180000; replaces Friends).
+-- Only rows with a star or a nickname exist; empty rows are deleted.
+create table saved_people (
+  owner_id    uuid not null references profiles(id) on delete cascade,
+  person_id   uuid not null references profiles(id) on delete cascade,
+  is_favorite boolean not null default false,
+  nickname    text, -- nullable, 1-40 chars trimmed, no control chars
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  primary key (owner_id, person_id),
+  check (owner_id <> person_id),
+  check (is_favorite or nickname is not null)
+);
+create index saved_people_person_idx on saved_people(person_id);
 4. Groups
 create table groups (
   id           uuid primary key default gen_random_uuid(),
@@ -439,6 +455,9 @@ Name
 	is_group_member(group_id), shares_group_with(user_id)
 	Functions (security definer)
 	Membership checks used by RLS policies
+	my_people(), set_person_favorite(person_id, on), set_person_nickname(person_id, nickname)
+	Functions (security definer)
+	Private People list (NOTES 2026-12-28): single-query lookup of people from non-deleted groups I am an active member of plus saved people, with live last_together_at (Recent is never stored) and phone only when shares_group is true; star/nickname mutations use a per-user advisory lock (max 50 favourites, 500 saved people) and delete empty rows
 	regenerate_join_code(group_id)
 	Function
 	Issues a new code and invalidates the old one
@@ -509,6 +528,9 @@ Table
 	device_tokens
 	Yourself
 	Yourself
+	saved_people
+	Yourself (owner_id = auth.uid()); the saved person never sees it (migration 20261228180000)
+	Only through set_person_favorite and set_person_nickname
 	friendships
 	The two users involved
 	Requester creates; addressee updates

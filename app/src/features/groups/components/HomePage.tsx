@@ -13,6 +13,8 @@ import {
 } from '@/features/payments/settlements';
 import type { Payment, Settlement } from '@/features/payments/types';
 import { PersonAvatar } from '@/features/payments/components/parts';
+import { useDisplayName } from '@/features/people/hooks';
+import type { DisplayName } from '@/features/people/types';
 import { cn } from '@/lib/cn';
 import { formatRs } from '@/lib/money';
 import { useMyProfile, useUserId } from '@/features/profile/hooks';
@@ -79,6 +81,7 @@ export default function HomePage() {
   }, [qc, firstGroups]);
   const profile = useMyProfile(userId);
   const overview = useMyOverview();
+  const { format: formatPerson, people: myPeople } = useDisplayName();
   const pairs = overview.balances.data ?? [];
   const waiting = overview.waiting.data ?? [];
   const settlements = overview.settlements?.data ?? [];
@@ -114,6 +117,9 @@ export default function HomePage() {
         >
           {(all) => {
             const totals = allPersonTotals(pairs, all, settlements, waiting, userId);
+            const hasTotals = totals.open.length > 0 || totals.settled.length > 0;
+            const hasAnyPeople =
+              myPeople.length > 0 || all.some((g) => g.everyone.some((m) => m.user_id !== userId));
             return (
               <>
                 <Summary
@@ -124,7 +130,7 @@ export default function HomePage() {
                   me={userId}
                 />
                 <CreateJoinButtons />
-                {(totals.open.length > 0 || totals.settled.length > 0) && (
+                {hasTotals ? (
                   <TotalWithEachPerson
                     open={totals.open}
                     settled={totals.settled}
@@ -133,7 +139,21 @@ export default function HomePage() {
                     groups={all}
                     settlements={settlements}
                     me={userId}
+                    formatPerson={formatPerson}
                   />
+                ) : (
+                  hasAnyPeople && (
+                    <Link
+                      to="/people"
+                      className="flex min-h-14 items-center justify-between gap-3 rounded-card border border-line bg-card px-4 py-3 shadow-card hover:bg-bg"
+                    >
+                      <span className="flex items-center gap-3 text-heading font-semibold">
+                        <Icon name="group" size={20} className="text-primary" />
+                        People
+                      </span>
+                      <Icon name="chevronRight" size={20} className="text-muted" />
+                    </Link>
+                  )
                 )}
                 <section aria-labelledby="your-groups" className="flex flex-col gap-3">
                   <h2 id="your-groups" className="text-heading font-semibold">
@@ -281,6 +301,7 @@ function TotalWithEachPerson({
   groups,
   settlements,
   me,
+  formatPerson,
 }: {
   open: PersonTotal[];
   settled: PersonTotal[];
@@ -289,25 +310,42 @@ function TotalWithEachPerson({
   groups: Group[];
   settlements: Settlement[];
   me: string;
+  formatPerson: (personId: string, fallbackRealName: string) => DisplayName;
 }) {
   const list = showSettled ? [...open, ...settled] : open;
   return (
     <section aria-labelledby="total-with-people" className="flex flex-col gap-3">
-      <h2 id="total-with-people" className="text-heading font-semibold">
-        Total with each person
-      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="total-with-people" className="text-heading font-semibold">
+          Total with each person
+        </h2>
+        <Link
+          to="/people"
+          className="inline-flex min-h-11 items-center px-1 text-small font-semibold text-primary"
+        >
+          See all
+        </Link>
+      </div>
       {list.length > 0 && (
         <ul className="overflow-hidden rounded-card border border-line bg-card shadow-card [&>*+*]:border-t [&>*+*]:border-line">
           {list.map((p) => {
-            const label = personName(groups, settlements, me, p.userId);
+            const real = personName(groups, settlements, me, p.userId);
+            const shown = formatPerson(p.userId, real);
             return (
               <li key={p.userId}>
                 <Link
                   to={`/people/${p.userId}`}
                   className="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-bg"
                 >
-                  <PersonAvatar id={p.userId} name={label} />
-                  <span className="min-w-0 flex-1 truncate text-heading font-medium">{label}</span>
+                  <PersonAvatar id={p.userId} name={shown.realName} />
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-heading font-medium">{shown.main}</span>
+                    {shown.secondary && (
+                      <span className="block truncate text-caption text-muted">
+                        {shown.secondary}
+                      </span>
+                    )}
+                  </div>
                   <span
                     className={cn(
                       'shrink-0 rounded-full px-3 py-1 text-label font-semibold whitespace-nowrap',

@@ -15,6 +15,18 @@ vi.mock('../hooks', () => ({
   useMyCategories: () => ({ data: [] }),
 }));
 
+vi.mock('@/features/people/hooks', () => ({
+  useDisplayName: () => ({
+    people: [],
+    sameNames: new Set<string>(),
+    format: (_personId: string, fallback: string) => ({
+      main: fallback,
+      secondary: null,
+      realName: fallback,
+    }),
+  }),
+}));
+
 const member = (user_id: string, full_name: string) => ({
   user_id,
   role: 'member',

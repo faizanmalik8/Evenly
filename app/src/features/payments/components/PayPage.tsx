@@ -15,6 +15,7 @@ import {
 import { fullName } from '@/features/expenses/people';
 import { useGroup } from '@/features/groups/hooks';
 import type { Group } from '@/features/groups/types';
+import { useDisplayName } from '@/features/people/hooks';
 import { fetchPaymentMethods } from '@/features/profile/api';
 import { MethodIcon } from '@/features/profile/components/MethodIcon';
 import { usePaymentMethods, useUserId } from '@/features/profile/hooks';
@@ -106,7 +107,10 @@ function Pay({
   owed: number;
   waiting: number;
 }) {
-  const name = fullName(group, receiverId);
+  const realName = fullName(group, receiverId);
+  const { format } = useDisplayName();
+  const shown = format(receiverId, realName);
+  const name = shown.main;
   const settlements = useMySettlements();
   const pendingTotal = pendingSettlementForPair(settlements.data ?? [], me, receiverId);
   const theirMethods = useQuery({
@@ -121,15 +125,16 @@ function Pay({
     <>
       <Card className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-small font-medium text-owe">
+          <p className="truncate text-small font-medium text-owe">
             {owed > 0 ? `You owe ${name}` : `You don't owe ${name}`}
           </p>
+          {shown.secondary && <p className="truncate text-caption text-muted">{shown.secondary}</p>}
           <p className="text-display font-bold tabular-nums">{formatRs(Math.max(owed, 0))}</p>
           <p className="text-small text-muted">
             {canPay ? 'Pay outside Evenly, then tap "I paid"' : `In ${group.name}`}
           </p>
         </div>
-        <PersonAvatar id={receiverId} name={name} />
+        <PersonAvatar id={receiverId} name={realName} />
       </Card>
       {pendingTotal && (
         <div className="flex flex-col gap-2 rounded-control bg-waiting-bg px-4 py-3 text-small text-waiting">
@@ -200,6 +205,7 @@ function Pay({
           me={me}
           receiverId={receiverId}
           receiverName={name}
+          receiverRealName={realName}
           max={left}
           theirMethods={theirMethods.data ?? []}
         />
@@ -216,6 +222,7 @@ function IPaidSheet({
   group,
   receiverId,
   receiverName,
+  receiverRealName,
   max,
   theirMethods,
 }: {
@@ -225,6 +232,7 @@ function IPaidSheet({
   me: string;
   receiverId: string;
   receiverName: string;
+  receiverRealName: string;
   max: number;
   theirMethods: PaymentMethod[];
 }) {
@@ -273,7 +281,11 @@ function IPaidSheet({
         onClose();
       }}
       title={`I paid ${receiverName}`}
-      description={`${receiverName} will be asked to confirm. Your balance changes once they do.`}
+      description={
+        receiverName !== receiverRealName
+          ? `${receiverRealName} will be asked to confirm. Your balance changes once they do.`
+          : `${receiverName} will be asked to confirm. Your balance changes once they do.`
+      }
     >
       <Input
         label="Amount (Rs)"

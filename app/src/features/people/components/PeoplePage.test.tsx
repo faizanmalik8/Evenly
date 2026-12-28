@@ -1,0 +1,176 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Person } from '../types';
+import PeoplePage from './PeoplePage';
+
+vi.mock('@/features/profile/hooks', () => ({
+  useUserId: () => 'u-me',
+}));
+
+const fetchMyPeopleMock = vi.fn<() => Promise<Person[]>>();
+const setPersonFavoriteMock = vi.fn<(personId: string, on: boolean) => Promise<void>>();
+
+vi.mock('../api', () => ({
+  fetchMyPeople: () => fetchMyPeopleMock(),
+  setPersonFavorite: (personId: string, on: boolean) => setPersonFavoriteMock(personId, on),
+  setPersonNickname: vi.fn(),
+}));
+
+const makePerson = (
+  overrides: Partial<Person> & { person_id: string; full_name: string },
+): Person => ({
+  phone: null,
+  is_favorite: false,
+  nickname: null,
+  last_together_at: null,
+  shares_group: true,
+  ...overrides,
+});
+
+function renderPeople() {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/people']}>
+        <Routes>
+          <Route path="/people" element={<PeoplePage />} />
+          <Route path="/people/:userId" element={<div>Person screen opened</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('PeoplePage (/people)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows empty state with Create group and Join group links when list is empty', async () => {
+    fetchMyPeopleMock.mockResolvedValue([]);
+    renderPeople();
+    expect(
+      await screen.findByText(
+        'No people yet. Create or join a group, and its members will appear here.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create group' })).toHaveAttribute(
+      'href',
+      '/groups/new',
+    );
+    expect(screen.getByRole('link', { name: 'Join group' })).toHaveAttribute('href', '/join');
+  });
+
+  it('shows Favourites and Recent sections, searches flat, and clears search', async () => {
+    fetchMyPeopleMock.mockResolvedValue([
+      makePerson({
+        person_id: 'p1',
+        full_name: 'Ali Khan',
+        nickname: 'Office Ali',
+        phone: '+923001234567',
+        is_favorite: true,
+        last_together_at: '2026-12-28T10:00:00Z',
+      }),
+      makePerson({
+        person_id: 'p2',
+        full_name: 'Sara Ahmed',
+        phone: '+923219876543',
+        last_together_at: '2026-12-27T10:00:00Z',
+      }),
+    ]);
+
+    renderPeople();
+    const favs = await screen.findByRole('region', { name: 'Favourites' });
+    expect(within(favs).getByText('Office Ali')).toBeInTheDocument();
+    expect(within(favs).getByText('Ali Khan')).toBeInTheDocument();
+
+    const recent = screen.getByRole('region', { name: 'Recent' });
+    expect(within(recent).getByText('Sara Ahmed')).toBeInTheDocument();
+    // Everyone is already in Favourites or Recent, so All people is hidden
+    expect(screen.queryByRole('region', { name: 'All people' })).not.toBeInTheDocument();
+
+    // Search by phone
+    const search = screen.getByLabelText('Search people');
+    await userEvent.type(search, '9876');
+    expect(screen.queryByRole('region', { name: 'Favourites' })).not.toBeInTheDocument();
+    expect(screen.getByText('Sara Ahmed')).toBeInTheDocument();
+    expect(screen.queryByText('Office Ali')).not.toBeInTheDocument();
+
+    // No match + clear search
+    await userEvent.clear(search);
+    await userEvent.type(search, 'nobody-here');
+    expect(screen.getByText('No one found')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('region', { name: 'Favourites' })).toBeInTheDocument();
+  });
+
+  it('tapping the star does not open the person page, flips optimistically, and rolls back on 50-limit error', async () => {
+    fetchMyPeopleMock.mockResolvedValue([
+      makePerson({
+        person_id: 'p1',
+        full_name: 'Sara Ahmed',
+        last_together_at: '2026-12-27T10:00:00Z',
+      }),
+    ]);
+    let rejectSave!: (err: Error) => void;
+    setPersonFavoriteMock.mockImplementation(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectSave = rej;
+        }),
+    );
+
+    renderPeople();
+    const starBtn = await screen.findByRole('button', { name: 'Add Sara Ahmed to favourites' });
+    await userEvent.click(starBtn);
+
+    // Did NOT navigate to /people/p1
+    expect(screen.queryByText('Person screen opened')).not.toBeInTheDocument();
+    // Flipped immediately to pressed
+    expect(
+      screen.getByRole('button', { name: 'Remove Sara Ahmed from favourites' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    // Server refuses with 50 limit -> rolls back and shows error
+    rejectSave(new Error('You can have up to 50 favourites. Remove one first.'));
+    expect(
+      await screen.findByText('You can have up to 50 favourites. Remove one first.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Sara Ahmed to favourites' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
+  it('asks before removing the last saved marker from someone I no longer share a group with', async () => {
+    fetchMyPeopleMock.mockResolvedValue([
+      makePerson({
+        person_id: 'p-old',
+        full_name: 'Ali Khan',
+        is_favorite: true,
+        nickname: null,
+        shares_group: false,
+      }),
+    ]);
+    setPersonFavoriteMock.mockResolvedValue();
+
+    renderPeople();
+    const starBtn = await screen.findByRole('button', { name: 'Remove Ali Khan from favourites' });
+    await userEvent.click(starBtn);
+
+    expect(
+      screen.getByText(
+        "You don't share a group with Ali Khan anymore. If you remove them, you can't add them back until you share a group again.",
+      ),
+    ).toBeInTheDocument();
+    expect(setPersonFavoriteMock).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(setPersonFavoriteMock).toHaveBeenCalledWith('p-old', false);
+  });
+});

@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Group } from '@/features/groups/types';
+import { displayName, sameNameKeys } from '@/features/people/people';
+import type { Person } from '@/features/people/types';
 import type { GroupSummary, PairBalance, Payment, Settlement } from '../types';
 import { BalancesTab } from './BalancesTab';
 
@@ -11,6 +13,8 @@ let allPairs: PairBalance[] = [];
 let payments: Payment[] = [];
 let settlements: Settlement[] = [];
 let myGroups: Group[] = [];
+let myPeople: Person[] = [];
+let currentMe = 'sara';
 let summary: GroupSummary = { total_pending: 0, open_pairs: 0, step_count: 0, my_steps: [] };
 const respond = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, error: null };
 const cancel = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, error: null };
@@ -30,6 +34,18 @@ vi.mock('../hooks', () => ({
 
 vi.mock('@/features/groups/hooks', () => ({
   useMyGroups: () => ok(myGroups),
+}));
+
+vi.mock('@/features/people/hooks', () => ({
+  useDisplayName: () => {
+    const sameNames = sameNameKeys(myPeople);
+    return {
+      people: myPeople,
+      sameNames,
+      format: (personId: string, fallback: string) =>
+        displayName(personId, fallback, myPeople, currentMe, sameNames),
+    };
+  },
 }));
 
 vi.mock('@/features/profile/hooks', () => ({
@@ -74,12 +90,14 @@ const payment = (change: Partial<Payment>): Payment => ({
   ...change,
 });
 
-const renderAs = (me: string) =>
-  render(
+const renderAs = (me: string) => {
+  currentMe = me;
+  return render(
     <MemoryRouter>
       <BalancesTab group={group} me={me} />
     </MemoryRouter>,
   );
+};
 
 describe('Balances tab', () => {
   beforeEach(() => {
@@ -93,6 +111,7 @@ describe('Balances tab', () => {
     payments = [];
     settlements = [];
     myGroups = [group];
+    myPeople = [];
     summary = { total_pending: 2000, open_pairs: 2, step_count: 2, my_steps: [] };
   });
 
@@ -223,6 +242,38 @@ describe('Balances tab', () => {
     expect(screen.getByRole('link', { name: 'See total' })).toHaveAttribute('href', '/people/ali');
     expect(screen.getByText('Settled in total with Ali')).toBeInTheDocument();
     expect(screen.queryByText(/paid Ali Rs 1,000/)).not.toBeInTheDocument();
+  });
+
+  it('shows nickname and real name on waiting confirmation, and never puts nickname in WhatsApp reminder', () => {
+    myPeople = [
+      {
+        person_id: 'sara',
+        full_name: 'Sara',
+        phone: '+923001234567',
+        is_favorite: true,
+        nickname: 'Sara Office',
+        last_together_at: '2026-12-28T10:00:00Z',
+        shares_group: true,
+      },
+    ];
+    payments = [payment({})];
+    renderAs('ali');
+
+    // Payments to confirm shows BOTH nickname and real name
+    const card = screen.getByRole('region', { name: 'Payments to confirm' });
+    expect(
+      within(card).getByText('Sara Office (Sara) says they paid you Rs 1,000'),
+    ).toBeInTheDocument();
+
+    // Owed to you shows nickname on screen, but WhatsApp link uses real name only
+    const owed = screen.getByRole('region', { name: 'Owed to you' });
+    expect(within(owed).getByText('Sara Office')).toBeInTheDocument();
+    const link = within(owed).getByRole('link', { name: 'Remind Sara on WhatsApp' });
+    const href = link.getAttribute('href') ?? '';
+    const text = decodeURIComponent(href.split('?text=')[1] ?? '');
+    expect(text).toContain('Hi Sara,');
+    expect(text).not.toContain('Sara Office');
+    expect(href).not.toContain('Sara%20Office');
   });
 });
 

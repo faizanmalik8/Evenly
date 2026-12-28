@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Card, FormMessage, Input, QueryBoundary, Sheet } from '@/components/ui';
 import type { Group } from '@/features/groups/types';
+import { useDisplayName } from '@/features/people/hooks';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/dates';
 import { describeError } from '@/lib/queryClient';
@@ -20,7 +21,8 @@ import type { ChangeApproval, ChangeRequest, Expense } from '../types';
 /** Names everyone, "you" included, for sentences about the bill. */
 function useNamers(group: Group, expense: Expense, me: string | undefined) {
   const categories = useMyCategories(me);
-  const name = (u: string) => (u === me ? 'You' : fullName(group, u));
+  const { format } = useDisplayName();
+  const name = (u: string) => (u === me ? 'You' : format(u, fullName(group, u)).main);
   const category = (id: string | null) => {
     if (!id) return 'No category';
     if (id === expense.category_id && expense.category) return expense.category.name;
@@ -93,7 +95,10 @@ function ChangeButtons({
   const [sent, setSent] = useState(false);
   const change = useChangeExpense(expense.id);
   const navigate = useNavigate();
-  const funders = expense.payers.map((p) => fullName(group, p.user_id)).join(' and ');
+  const { format } = useDisplayName();
+  const funders = expense.payers
+    .map((p) => format(p.user_id, fullName(group, p.user_id)).main)
+    .join(' and ');
 
   return (
     <div className="flex flex-col gap-3">

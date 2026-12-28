@@ -7,34 +7,58 @@ import {
   toLocalInput,
 } from './phone';
 
-describe('phoneInputProblem', () => {
-  it.each(['3001234567', '345 1234567', '300-123-4567', '3111111111'])('accepts %s', (v) => {
+describe('phoneInputProblem and toE164', () => {
+  const validForms = [
+    '3001234567',
+    '03001234567',
+    '0300 1234567',
+    '0300-1234567',
+    '923001234567',
+    '+923001234567',
+    '00923001234567',
+    '345 1234567',
+    '300-123-4567',
+  ];
+
+  it.each(validForms)('accepts %s and converts to E.164', (v) => {
     expect(phoneInputProblem(v)).toBeNull();
+    expect(toE164(v)).toMatch(/^\+923\d{9}$/);
+  });
+
+  it('normalises every common form of 0300 1234567 to +923001234567', () => {
+    for (const v of [
+      '3001234567',
+      '03001234567',
+      '0300 1234567',
+      '0300-1234567',
+      '923001234567',
+      '+923001234567',
+      '00923001234567',
+    ]) {
+      expect(toE164(v)).toBe('+923001234567');
+    }
   });
 
   it('asks for a number when empty', () => {
     expect(phoneInputProblem('  ')).toMatch(/Enter your mobile/);
   });
-  it('rejects a leading 0 or 92', () => {
-    expect(phoneInputProblem('03001234567')).toMatch(/Leave out the 0 or 92/);
-    expect(phoneInputProblem('923001234567')).toMatch(/Leave out the 0 or 92/);
-  });
-  it('rejects numbers that do not start with 3', () => {
-    expect(phoneInputProblem('4001234567')).toMatch(/start with 3/);
-  });
-  it('rejects letters and wrong lengths', () => {
-    expect(phoneInputProblem('300abc4567')).toMatch(/digits only/);
-    expect(phoneInputProblem('+923001234567')).toMatch(/digits only/);
-    expect(phoneInputProblem('300123456')).toMatch(/10 digits/);
-    expect(phoneInputProblem('30012345678')).toMatch(/10 digits/);
+
+  it.each([
+    '4001234567',
+    '04001234567',
+    '300abc4567',
+    '300123456',
+    '30012345678',
+    '++923001234567',
+    '+447911123456',
+    '009203001234567',
+  ])('rejects wrong number %s', (v) => {
+    expect(phoneInputProblem(v)).toBe('Enter a mobile number like 0300 1234567');
+    expect(() => toE164(v)).toThrow();
   });
 });
 
 describe('conversions', () => {
-  it('builds E.164 from the typed part', () => {
-    expect(toE164('300 1234567')).toBe('+923001234567');
-    expect(() => toE164('03001234567')).toThrow();
-  });
   it('gets the typed part back from E.164', () => {
     expect(toLocalInput('+923001234567')).toBe('3001234567');
     expect(toLocalInput(null)).toBe('');

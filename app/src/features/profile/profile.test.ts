@@ -2,14 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { editProfileSchema, maskAccountNumber, paymentMethodSchema, setupSchema } from './schemas';
 
 describe('setupSchema', () => {
-  it('turns the typed part into E.164', () => {
-    const r = setupSchema.safeParse({ phone: '300 1234567' });
-    expect(r.success && r.data.phone).toBe('+923001234567');
+  it('turns common Pakistani mobile forms into E.164', () => {
+    for (const phone of [
+      '300 1234567',
+      '03001234567',
+      '0300-1234567',
+      '+923001234567',
+      '00923001234567',
+    ]) {
+      const r = setupSchema.safeParse({ phone });
+      expect(r.success && r.data.phone).toBe('+923001234567');
+    }
   });
-  it('explains a leading 0', () => {
-    const r = setupSchema.safeParse({ phone: '03001234567' });
+  it('rejects an invalid mobile number with a clear message', () => {
+    const r = setupSchema.safeParse({ phone: '04001234567' });
     expect(r.success).toBe(false);
-    if (!r.success) expect(r.error.issues[0]?.message).toMatch(/Leave out the 0/);
+    if (!r.success)
+      expect(r.error.issues[0]?.message).toBe('Enter a mobile number like 0300 1234567');
   });
 });
 
