@@ -9,6 +9,7 @@ import {
   ListGroup,
   ListRow,
   QueryBoundary,
+  Switch,
 } from '@/components/ui';
 import { describeAuthError } from '@/features/auth/authErrors';
 import { useLogOut } from '@/features/auth/hooks';
@@ -37,7 +38,12 @@ export default function AccountSettingsPage() {
           loadingLabel="Loading your details…"
           errorTitle="Couldn't load your details"
         >
-          {(p) => <EditProfileForm key={`${p.full_name}|${p.phone}`} profile={p} />}
+          {(p) => (
+            <>
+              <EditProfileForm key={`${p.full_name}|${p.phone}`} profile={p} />
+              <DirectAddSetting profile={p} />
+            </>
+          )}
         </QueryBoundary>
         <ListGroup>
           <ListRow label="Change password" to="/profile/settings/password" />
@@ -92,6 +98,27 @@ function EditProfileForm({ profile }: { profile: Profile }) {
           Save changes
         </Button>
       </form>
+    </Card>
+  );
+}
+
+function DirectAddSetting({ profile }: { profile: Profile }) {
+  const update = useUpdateProfile();
+  const allowed = profile.allow_direct_add ?? true;
+
+  return (
+    <Card as="section" aria-labelledby="direct-add-heading" className="flex flex-col gap-3">
+      <h2 id="direct-add-heading" className="text-heading font-semibold">
+        Groups
+      </h2>
+      <Switch
+        label="People can add me directly"
+        checked={allowed}
+        disabled={update.isPending}
+        onChange={(next) => update.mutate({ allow_direct_add: next })}
+        hint="When this is on, people you share a group with can add you to other groups. Members of a group can see your phone number and payment accounts."
+      />
+      {update.isError && <FormMessage>{describeError(update.error)}</FormMessage>}
     </Card>
   );
 }

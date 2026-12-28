@@ -3,9 +3,15 @@ import { getSupabase } from '@/lib/supabase';
 import type { PaymentMethodInput } from './schemas';
 import type { PaymentMethod, Profile } from './types';
 
-const PROFILE_COLUMNS = 'id, full_name, phone, phone_verified, created_at';
+const PROFILE_COLUMNS_BASE = 'id, full_name, phone, phone_verified, created_at';
+const PROFILE_COLUMNS_V2 = 'id, full_name, phone, phone_verified, allow_direct_add, created_at';
 const METHOD_COLUMNS =
   'id, user_id, type, title, account_holder, account_number, is_default, created_at';
+
+function isMissingColumn(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === '42703' || code === 'PGRST204';
+}
 
 /** PostgREST says the table is missing: the migration has not been applied to this project. */
 function explainMissingTable(error: unknown): never {
@@ -21,9 +27,24 @@ function explainMissingTable(error: unknown): never {
 
 export async function fetchMyProfile(userId: string): Promise<Profile> {
   try {
-    const data = unwrap(
-      await getSupabase().from('profiles').select(PROFILE_COLUMNS).eq('id', userId).maybeSingle(),
-    );
+    const res = await getSupabase()
+      .from('profiles')
+      .select(PROFILE_COLUMNS_V2)
+      .eq('id', userId)
+      .maybeSingle();
+    let data: unknown;
+    if (res.error && isMissingColumn(res.error)) {
+      data = unwrap(
+        await getSupabase()
+          .from('profiles')
+          .select(PROFILE_COLUMNS_BASE)
+          .eq('id', userId)
+          .maybeSingle(),
+      );
+      if (data) (data as Profile).allow_direct_add = true;
+    } else {
+      data = unwrap(res);
+    }
     if (!data) {
       throw new ApiError("Your profile wasn't found. Try logging out and in again.", {
         status: 404,
@@ -37,17 +58,32 @@ export async function fetchMyProfile(userId: string): Promise<Profile> {
 
 export async function updateMyProfile(
   userId: string,
-  patch: { full_name?: string; phone?: string },
+  patch: { full_name?: string; phone?: string; allow_direct_add?: boolean },
 ): Promise<Profile> {
-  const data = unwrap(
-    await getSupabase()
-      .from('profiles')
-      .update(patch)
-      .eq('id', userId)
-      .select(PROFILE_COLUMNS)
-      .single(),
-  );
-  return data as Profile;
+  const res = await getSupabase()
+    .from('profiles')
+    .update(patch)
+    .eq('id', userId)
+    .select(PROFILE_COLUMNS_V2)
+    .single();
+  if (res.error && isMissingColumn(res.error)) {
+    if (patch.allow_direct_add !== undefined) {
+      throw new ApiError(
+        "This setting isn't set up in the database yet. Run the latest migration in Supabase, then retry.",
+        { status: 500, code: String(res.error.code) },
+      );
+    }
+    const fallback = unwrap(
+      await getSupabase()
+        .from('profiles')
+        .update({ full_name: patch.full_name, phone: patch.phone })
+        .eq('id', userId)
+        .select(PROFILE_COLUMNS_BASE)
+        .single(),
+    ) as Profile;
+    return { ...fallback, allow_direct_add: true };
+  }
+  return unwrap(res) as Profile;
 }
 
 export async function fetchPaymentMethods(userId: string): Promise<PaymentMethod[]> {
