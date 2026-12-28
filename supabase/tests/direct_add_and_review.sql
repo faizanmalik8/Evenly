@@ -24,8 +24,12 @@ declare
   g_new      uuid;
   g_other    uuid;
   g_del      uuid;
+  g_heir     uuid;
+  g_limit    uuid;
+  g_dummy    uuid;
   g_code     text;
   res        jsonb;
+  i          integer;
 
   e_eq       uuid;
   e_custom   uuid;
@@ -51,6 +55,7 @@ declare
   total_sum  integer;
   raised     boolean;
   notif_rec  record;
+  hist_rec   record;
 begin
   -- ------------------------------------------------------------------ setup
   insert into auth.users (id, email)
@@ -61,13 +66,12 @@ begin
     (u_omar,     'omar-direct@example.test'),
     (u_stranger, 'stranger-direct@example.test');
 
-  insert into public.profiles (id, full_name, phone)
-  values
-    (u_manan,    'Manan',    '+923001111111'),
-    (u_ali,      'Ali',      '+923002222222'),
-    (u_sara,     'Sara',     '+923003333333'),
-    (u_omar,     'Omar',     '+923004444444'),
-    (u_stranger, 'Stranger', '+923005555555');
+  -- handle_new_user already created the profile rows; update them as people_list.sql does.
+  update public.profiles set full_name = 'Manan',    phone = '+923001111111' where id = u_manan;
+  update public.profiles set full_name = 'Ali',      phone = '+923002222222' where id = u_ali;
+  update public.profiles set full_name = 'Sara',     phone = '+923003333333' where id = u_sara;
+  update public.profiles set full_name = 'Omar',     phone = '+923004444444' where id = u_omar;
+  update public.profiles set full_name = 'Stranger', phone = '+923005555555' where id = u_stranger;
 
   -- Shared base group so Manan, Ali, Sara and Omar share a group (Stranger does not).
   perform set_config('request.jwt.claim.sub', u_manan::text, true);
@@ -176,9 +180,11 @@ begin
   g_other := (res ->> 'group_id')::uuid;
   assert (res -> 'results' -> 0 ->> 'status') = 'ok', 'Person who left one group can be added to another';
 
-  -- Paused joining: non-creator cannot add, creator still can.
+  -- Paused joining: non-creator sees 'joining_paused' and cannot add; creator still can.
   perform public.set_join_enabled(g_new, false);
   perform set_config('request.jwt.claim.sub', u_ali::text, true);
+  select p.status into st from public.people_i_can_add(g_new) p where p.person_id = u_omar;
+  assert st = 'joining_paused', 'Paused joining must report joining_paused to non-creators';
   raised := false;
   begin
     perform * from public.add_group_members(g_new, array[u_omar]);
@@ -188,8 +194,8 @@ begin
   perform public.set_join_enabled(g_new, true);
 
   -- Creator removes Sara -> Sara gets member_removed with url '/', cannot read group via RLS,
-  -- non-creator cannot re-add Sara, creator CAN re-add Sara.
-  -- First check Correction 9: a pending request by Sara is cancelled when she is removed.
+  -- non-creator gets 'removed_by_creator', creator CAN re-add Sara.
+  -- Also check Fix 7: history shows changed_by = creator (u_manan) with reason = 'member_removed'.
   perform set_config('request.jwt.claim.sub', u_manan::text, true);
   e_solo := public.create_expense(jsonb_build_object(
     'group_id', g_new, 'title', 'Temp Zero Bill', 'category_id', null,
@@ -207,6 +213,13 @@ begin
 
   select status::text into st from public.expense_change_requests where id = req_id;
   assert st = 'cancelled', 'Removing a member must cancel their own pending bill requests';
+  select * into hist_rec
+    from public.expense_history
+   where expense_id = e_solo and action = 'change_cancelled'
+   order by id desc limit 1;
+  assert hist_rec.changed_by = u_manan
+     and hist_rec.new_data ->> 'reason' = 'member_removed',
+    'History after removal must record the creator as changed_by with reason member_removed';
   perform * from public.change_expense(e_solo, 'delete', '{}'::jsonb);
 
   select * into notif_rec
@@ -223,10 +236,10 @@ begin
   perform set_config('role', 'none', true);
   assert cnt = 0, 'Removed member must not be able to read the group';
 
-  -- Non-creator (Ali) cannot re-add removed Sara.
+  -- Non-creator (Ali) cannot re-add removed Sara -> 'removed_by_creator'.
   perform set_config('request.jwt.claim.sub', u_ali::text, true);
   select status into st from public.add_group_members(g_new, array[u_sara]);
-  assert st = 'not_allowed', 'Only creator can re-add a removed member';
+  assert st = 'removed_by_creator', 'Only creator can re-add a removed member';
 
   -- Creator (Manan) re-adds Sara -> ok, clears removed_by/left_at/add_answered_at.
   perform set_config('request.jwt.claim.sub', u_manan::text, true);
@@ -238,14 +251,41 @@ begin
      and left_at is null and removed_by is null and add_answered_at is null and role = 'member';
   assert cnt = 1, 'Re-added member fields must be reset';
 
-  -- Setting allow_direct_add = false blocks direct add.
+  -- Setting allow_direct_add = false blocks direct add with 'setting_off'.
   update public.profiles set allow_direct_add = false where id = u_sara;
   res := public.create_group_with_people('Opt Out Test', array[u_sara]);
-  assert (res -> 'results' -> 0 ->> 'status') = 'not_allowed',
-    'User with allow_direct_add = false must return not_allowed';
+  assert (res -> 'results' -> 0 ->> 'status') = 'setting_off',
+    'User with allow_direct_add = false must return setting_off';
   update public.profiles set allow_direct_add = true where id = u_sara;
 
+  -- Creator leaves, new creator (who was directly added) declines -> group still has 1 creator,
+  -- and the old creator (who added them and then left) gets NO member_declined_group notification.
+  perform set_config('request.jwt.claim.sub', u_manan::text, true);
+  res := public.create_group_with_people('Creator Handoff', array[u_ali, u_sara]);
+  g_heir := (res ->> 'group_id')::uuid;
+  -- Ensure Ali joined slightly before Sara so Ali becomes creator when Manan leaves.
+  update public.group_members set joined_at = now() - interval '10 seconds'
+   where group_id = g_heir and user_id = u_ali;
+  perform public.leave_group(g_heir);
+
+  delete from public.notifications
+   where type = 'member_declined_group' and data ->> 'group_id' = g_heir::text;
+  perform set_config('request.jwt.claim.sub', u_ali::text, true);
+  perform public.answer_group_add(g_heir, false);
+
+  select count(*) into cnt
+    from public.group_members
+   where group_id = g_heir and status = 'active' and role = 'creator' and user_id = u_sara;
+  assert cnt = 1, 'Group must still have one active creator (Sara) after new creator declines';
+
+  select count(*) into cnt
+    from public.notifications
+   where user_id = u_manan and type = 'member_declined_group'
+     and data ->> 'group_id' = g_heir::text;
+  assert cnt = 0, 'Person who added someone and then left must get no declined notification';
+
   -- Deleted group is refused identically to unknown group.
+  perform set_config('request.jwt.claim.sub', u_manan::text, true);
   g_del := public.create_group('To Delete');
   perform public.archive_group(g_del);
   perform public.delete_group(g_del);
@@ -546,6 +586,23 @@ begin
    order by created_at desc limit 1;
   assert notif_rec.id is not null and notif_rec.title like '%Rs 500%',
     'After 14 days the bill under review must be counted again (expected Rs 500, got: ' || coalesce(notif_rec.title, 'null') || ')';
+
+  -- ------------------------------------------------------------------ 8. 100/24h limit keeps the group
+  -- Put u_omar at 99 direct adds in the last 24h, then create a group with 2 people:
+  -- 1st person is added ('ok'), 2nd gets 'limit_reached', and the group still exists.
+  perform set_config('request.jwt.claim.sub', u_omar::text, true);
+  for i in 1 .. 99 loop
+    g_dummy := public.create_group('Limit Fill ' || i);
+    insert into public.group_members (group_id, user_id, role, status, added_by, added_at)
+    values (g_dummy, u_ali, 'member', 'active', u_omar, now());
+  end loop;
+
+  res := public.create_group_with_people('Over Limit Group', array[u_ali, u_sara]);
+  g_limit := (res ->> 'group_id')::uuid;
+  assert g_limit is not null, 'Group must still be created when hitting the 100/24h limit';
+  assert exists (select 1 from public.groups where id = g_limit), 'Created group must exist';
+  assert (res -> 'results' -> 0 ->> 'status') = 'ok', '100th add should succeed';
+  assert (res -> 'results' -> 1 ->> 'status') = 'limit_reached', '101st add should return limit_reached';
 
   raise notice 'All direct_add_and_review assertions passed!';
 end;

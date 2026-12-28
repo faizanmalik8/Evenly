@@ -115,7 +115,13 @@ end;
 $$;
 
 -- Cancels a departing or removed member's own waiting bill change requests in this group.
-create function public.cancel_member_pending_requests(p_group uuid, p_user uuid)
+-- Records p_actor as changed_by and p_reason ('member_left' or 'member_removed') in history.
+create function public.cancel_member_pending_requests(
+  p_group uuid,
+  p_user uuid,
+  p_actor uuid,
+  p_reason text
+)
 returns void
 language plpgsql
 security definer
@@ -138,14 +144,15 @@ begin
        set status = 'cancelled', decided_at = now()
      where id = r.id;
     insert into public.expense_history (expense_id, changed_by, action, new_data)
-    values (r.expense_id, p_user, 'change_cancelled',
-            jsonb_build_object('request_id', r.id, 'kind', r.kind));
+    values (r.expense_id, p_actor, 'change_cancelled',
+            jsonb_build_object('request_id', r.id, 'kind', r.kind, 'reason', p_reason));
   end loop;
 end;
 $$;
 
 -- Single source of truth for whether p_actor can directly add p_person to p_group (null = new group).
--- Returns: 'ok' | 'already_member' | 'left_before' | 'not_allowed' | 'no_shared_group'.
+-- Returns: 'ok' | 'already_member' | 'left_before' | 'setting_off' | 'joining_paused'
+--          | 'removed_by_creator' | 'no_shared_group' | 'not_allowed' (missing/deleted group only).
 -- Strangers and unknown UUIDs both return 'no_shared_group' so callers cannot probe user IDs.
 create function public.direct_add_status(p_actor uuid, p_group uuid, p_person uuid)
 returns text
@@ -171,13 +178,14 @@ begin
     end if;
 
     select exists (
-      select 1 from public.group_members
-       where group_id = p_group and user_id = p_actor and status = 'active' and role = 'creator'
+      select 1 from public.group_members gm
+       where gm.group_id = p_group and gm.user_id = p_actor
+         and gm.status = 'active' and gm.role = 'creator'
     ) into actor_is_creator;
 
     select * into m
-      from public.group_members
-     where group_id = p_group and user_id = p_person;
+      from public.group_members gm
+     where gm.group_id = p_group and gm.user_id = p_person;
     if found and m.status = 'active' then
       return 'already_member';
     end if;
@@ -204,18 +212,18 @@ begin
     return 'no_shared_group';
   end if;
   if not allows then
-    return 'not_allowed';
+    return 'setting_off';
   end if;
 
   if p_group is not null then
     if not g.join_enabled and not actor_is_creator then
-      return 'not_allowed';
+      return 'joining_paused';
     end if;
     if m.user_id is not null and m.status = 'left' then
       if m.removed_by is null then
         return 'left_before';
       elsif not actor_is_creator then
-        return 'not_allowed';
+        return 'removed_by_creator';
       end if;
     end if;
   end if;
@@ -236,6 +244,7 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+#variable_conflict use_column
 declare
   g public.groups;
   actor_is_creator boolean;
@@ -269,7 +278,7 @@ begin
   -- then lock the group row (prevents concurrent double-adds to the same group).
   perform pg_advisory_xact_lock(hashtextextended('evenly:direct_add:' || p_actor::text, 0));
 
-  select * into g from public.groups where id = p_group and deleted_at is null for update;
+  select * into g from public.groups g where g.id = p_group and g.deleted_at is null for update;
   if not found or not public.is_group_member(p_group) then
     raise exception 'Group not found' using errcode = '42501';
   end if;
@@ -278,8 +287,9 @@ begin
   end if;
 
   select exists (
-    select 1 from public.group_members
-     where group_id = p_group and user_id = p_actor and status = 'active' and role = 'creator'
+    select 1 from public.group_members gm
+     where gm.group_id = p_group and gm.user_id = p_actor
+       and gm.status = 'active' and gm.role = 'creator'
   ) into actor_is_creator;
 
   if not g.join_enabled and not actor_is_creator then
@@ -288,9 +298,9 @@ begin
   end if;
 
   select count(*) into recent_adds
-    from public.group_members
-   where added_by = p_actor
-     and added_at > now() - interval '24 hours';
+    from public.group_members gm
+   where gm.added_by = p_actor
+     and gm.added_at > now() - interval '24 hours';
 
   if not p_is_new_group then
     select coalesce(array_agg(gm.user_id), '{}') into existing_members
@@ -302,35 +312,33 @@ begin
     st := public.direct_add_status(p_actor, p_group, pid);
     if st = 'ok' then
       -- 24-hour limit counts only people actually added, not refused ones.
+      -- Never raises, so create_group_with_people still creates the group and adds earlier people.
       if recent_adds + added_count >= 100 then
-        raise exception 'You can add up to 100 people in 24 hours. Try again later.'
-          using errcode = '22023';
+        st := 'limit_reached';
+      else
+        insert into public.group_members
+          (group_id, user_id, role, status, joined_at, left_at, hidden_at,
+           added_by, added_at, add_answered_at, removed_by)
+        values
+          (p_group, pid, 'member', 'active', now(), null, null,
+           p_actor, now(), null, null)
+        on conflict (group_id, user_id) do update
+          set role = 'member',
+              status = 'active',
+              joined_at = now(),
+              left_at = null,
+              hidden_at = null,
+              added_by = p_actor,
+              added_at = now(),
+              add_answered_at = null,
+              removed_by = null;
+
+        added_ids := array_append(added_ids, pid);
+        added_count := added_count + 1;
       end if;
-
-      insert into public.group_members
-        (group_id, user_id, role, status, joined_at, left_at, hidden_at,
-         added_by, added_at, add_answered_at, removed_by)
-      values
-        (p_group, pid, 'member', 'active', now(), null, null,
-         p_actor, now(), null, null)
-      on conflict (group_id, user_id) do update
-        set role = 'member',
-            status = 'active',
-            joined_at = now(),
-            left_at = null,
-            hidden_at = null,
-            added_by = p_actor,
-            added_at = now(),
-            add_answered_at = null,
-            removed_by = null;
-
-      added_ids := array_append(added_ids, pid);
-      added_count := added_count + 1;
     end if;
 
-    person_id := pid;
-    status := st;
-    return next;
+    return query select pid, st;
   end loop;
 
   if added_count > 0 then
@@ -599,7 +607,7 @@ $$;
 
 revoke execute on function public.check_member_can_leave(uuid, uuid, boolean)
   from public, anon, authenticated;
-revoke execute on function public.cancel_member_pending_requests(uuid, uuid)
+revoke execute on function public.cancel_member_pending_requests(uuid, uuid, uuid, text)
   from public, anon, authenticated;
 revoke execute on function public.direct_add_status(uuid, uuid, uuid)
   from public, anon, authenticated;
@@ -619,6 +627,7 @@ stable
 security definer
 set search_path = ''
 as $$
+#variable_conflict use_column
 declare
   uid uuid := (select auth.uid());
   g public.groups;
@@ -628,7 +637,7 @@ begin
   end if;
 
   if p_group is not null then
-    select * into g from public.groups where id = p_group and deleted_at is null;
+    select * into g from public.groups g where g.id = p_group and g.deleted_at is null;
     if not found or not public.is_group_member(p_group) then
       raise exception 'Group not found' using errcode = '42501';
     end if;
@@ -651,6 +660,7 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+#variable_conflict use_column
 declare
   uid uuid := (select auth.uid());
 begin
@@ -776,19 +786,19 @@ begin
       using errcode = 'P0001', hint = 'on_bills';
   end if;
 
-  perform public.check_member_can_leave(p_group, uid, true);
-  perform public.cancel_member_pending_requests(p_group, uid);
+  perform public.leave_group(p_group);
 
-  update public.group_members
-     set status = 'left', left_at = now(), role = 'member', removed_by = null
-   where group_id = p_group and user_id = uid;
-
-  perform public.notify(
-    m.added_by, uid, 'member_declined_group', p_group,
-    public.person_name(uid) || ' said they aren''t part of ' || g.name,
-    'They left the group',
-    jsonb_build_object('url', '/groups/' || p_group || '?tab=members')
-  );
+  if m.added_by is not null and exists (
+    select 1 from public.group_members gm
+     where gm.group_id = p_group and gm.user_id = m.added_by and gm.status = 'active'
+  ) then
+    perform public.notify(
+      m.added_by, uid, 'member_declined_group', p_group,
+      public.person_name(uid) || ' said they aren''t part of ' || g.name,
+      'They left the group',
+      jsonb_build_object('url', '/groups/' || p_group || '?tab=members')
+    );
+  end if;
 end;
 $$;
 
@@ -838,7 +848,7 @@ begin
   end if;
 
   perform public.check_member_can_leave(p_group, p_person, false);
-  perform public.cancel_member_pending_requests(p_group, p_person);
+  perform public.cancel_member_pending_requests(p_group, p_person, uid, 'member_removed');
 
   update public.group_members
      set status = 'left', left_at = now(), role = 'member', removed_by = uid
@@ -967,12 +977,14 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+#variable_conflict use_column
 declare
   uid uuid := (select auth.uid());
   g public.groups;
   clean_reason text := nullif(btrim(coalesce(p_reason, '')), '');
   e record;
   err_hint text;
+  st text;
 begin
   if uid is null then
     raise exception 'Please sign in again' using errcode = '42501';
@@ -981,7 +993,7 @@ begin
     raise exception 'Keep the reason under 200 characters' using errcode = '22023';
   end if;
 
-  select * into g from public.groups where id = p_group and deleted_at is null;
+  select * into g from public.groups g where g.id = p_group and g.deleted_at is null;
   if not found or not public.is_group_member(p_group) then
     raise exception 'Group not found' using errcode = '42501';
   end if;
@@ -1002,20 +1014,17 @@ begin
   loop
     begin
       perform public.request_bill_review(e.id, 'not_on_bill', null, clean_reason);
-      expense_id := e.id;
-      status := 'requested';
-      return next;
+      return query select e.id, 'requested'::text;
     exception when others then
       get stacked diagnostics err_hint = pg_exception_hint;
-      expense_id := e.id;
-      status := case
+      st := case
         when err_hint in (
           'already_waiting', 'locked', 'you_paid', 'only_participant',
           'only_on_item', 'limit_reached'
         ) then err_hint
         else 'not_allowed'
       end;
-      return next;
+      return query select e.id, st;
     end;
   end loop;
 end;
@@ -1149,7 +1158,7 @@ begin
   end if;
 
   perform public.check_member_can_leave(p_group, uid, true);
-  perform public.cancel_member_pending_requests(p_group, uid);
+  perform public.cancel_member_pending_requests(p_group, uid, uid, 'member_left');
 
   update public.group_members
      set status = 'left', left_at = now(), role = 'member', removed_by = null
