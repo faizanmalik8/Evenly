@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Group, GroupMember } from '@/features/groups/types';
+import { displayName, sameNameKeys } from '@/features/people/people';
+import type { Person } from '@/features/people/types';
 import type { PairBalance, Payment, Settlement } from '../types';
 import PersonPage from './PersonPage';
 
@@ -16,6 +18,9 @@ let groups: Group[] = [];
 let pairs: PairBalance[] = [];
 let waiting: Payment[] = [];
 let settlements: Settlement[] = [];
+let peopleList: Person[] = [];
+let peoplePending = false;
+let peopleError = false;
 const bilalMethod = {
   id: 'm-bilal',
   user_id: BILAL,
@@ -87,6 +92,34 @@ vi.mock('@/features/groups/hooks', () => ({
 
 vi.mock('@/features/expenses/hooks', () => ({
   expenseKeys: { all: ['expenses'] },
+}));
+
+vi.mock('@/features/people/hooks', () => ({
+  peopleKeys: { all: ['people'], list: (me: string) => ['people', me] },
+  useMyPeople: () => ({
+    status: peoplePending ? 'pending' : peopleError ? 'error' : 'success',
+    data: peoplePending || peopleError ? undefined : peopleList,
+    isPending: peoplePending,
+    isError: peopleError,
+  }),
+  useDisplayName: () => {
+    const list = peoplePending || peopleError ? [] : peopleList;
+    const sameNames = sameNameKeys(list);
+    return {
+      people: list,
+      sameNames,
+      format: (personId: string, fallback: string) =>
+        displayName(personId, fallback, list, ME, sameNames),
+    };
+  },
+  useToggleFavorite: () => ({ mutate: vi.fn(), isPending: false }),
+  useSetNickname: () => ({
+    mutate: vi.fn(),
+    reset: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
 }));
 
 vi.mock('../hooks', () => ({
@@ -176,6 +209,9 @@ describe('PersonPage (/people/:userId)', () => {
     pairs = [];
     waiting = [];
     settlements = [];
+    peopleList = [];
+    peoplePending = false;
+    peopleError = false;
     theirMethods = [bilalMethod];
     requestState.isPending = false;
     requestState.isError = false;
@@ -329,5 +365,66 @@ describe('PersonPage (/people/:userId)', () => {
     expect(screen.getByText('Rejected')).toBeInTheDocument();
     expect(screen.getByText('Reason: Did not arrive')).toBeInTheDocument();
     expect(screen.getByText('Outdated')).toBeInTheDocument();
+  });
+
+  it('shows nickname AND real name on heading and I paid sheet, and uses real name in WhatsApp', async () => {
+    peopleList = [
+      {
+        person_id: BILAL,
+        full_name: 'Bilal',
+        phone: '+923009876543',
+        is_favorite: true,
+        nickname: 'Bilal Office',
+        last_together_at: '2026-12-28T10:00:00Z',
+        shares_group: true,
+      },
+    ];
+    // Case 1: I owe Bilal -> heading and I paid sheet both show real name too
+    pairs = [{ group_id: 'g-dinner', user_a: ME, user_b: BILAL, a_owes_b: 500 }];
+    const { unmount } = renderAt(BILAL);
+    expect(screen.getByText('You owe Bilal Office Rs 500')).toBeInTheDocument();
+    expect(screen.getByText('Bilal')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'I paid Rs 500' }));
+    const dialog = screen.getByRole('dialog', { name: 'I paid Bilal Office' });
+    expect(within(dialog).getByText(/Bilal will be asked to confirm/)).toBeInTheDocument();
+    unmount();
+
+    // Case 2: Bilal owes me -> WhatsApp reminder uses real name "Bilal", never "Bilal Office"
+    pairs = [{ group_id: 'g-dinner', user_a: ME, user_b: BILAL, a_owes_b: -500 }];
+    renderAt(BILAL);
+    const link = screen.getByRole('link', { name: 'Remind on WhatsApp' });
+    const decoded = decodeURIComponent((link.getAttribute('href') ?? '').split('?text=')[1] ?? '');
+    expect(decoded).toContain('Hi Bilal,');
+    expect(decoded).not.toContain('Bilal Office');
+  });
+
+  it('shows saved-only person with "You don\'t share a group right now." and waits while my_people loads', () => {
+    groups = [];
+    pairs = [];
+    settlements = [];
+
+    // While my_people is still pending, do not flash "Person not found"
+    peoplePending = true;
+    const { unmount } = renderAt(STRANGER);
+    expect(screen.queryByText('Person not found')).not.toBeInTheDocument();
+    unmount();
+
+    // Saved person without shared group -> show name, star, nickname and notice
+    peoplePending = false;
+    peopleList = [
+      {
+        person_id: STRANGER,
+        full_name: 'Old Friend',
+        phone: null,
+        is_favorite: true,
+        nickname: 'Uni Friend',
+        last_together_at: null,
+        shares_group: false,
+      },
+    ];
+    renderAt(STRANGER);
+    expect(screen.queryByText('Person not found')).not.toBeInTheDocument();
+    expect(screen.getByText("You don't share a group right now.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit nickname' })).toBeInTheDocument();
   });
 });

@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ExpensesTab } from '@/features/expenses/components/ExpensesTab';
 import { ArchiveGroupSheet } from '@/features/payments/components/ArchiveGroupSheet';
 import { BalancesTab } from '@/features/payments/components/BalancesTab';
+import { useDisplayName } from '@/features/people/hooks';
 import { cn } from '@/lib/cn';
 import {
   AppHeader,
   Avatar,
   Button,
   FormMessage,
+  Icon,
   PillAction,
   QueryBoundary,
   Sheet,
@@ -194,6 +196,7 @@ function ArchivedActions({ group, me }: { group: Group; me: string }) {
 
 function MembersList({ group }: { group: Group }) {
   const me = useUserId();
+  const { format } = useDisplayName();
   return (
     <section aria-labelledby="members-heading">
       <h2 id="members-heading" className="mb-2 text-heading font-semibold">
@@ -201,26 +204,45 @@ function MembersList({ group }: { group: Group }) {
       </h2>
       <ul className="overflow-hidden rounded-card border border-line bg-card shadow-card [&>*+*]:border-t [&>*+*]:border-line">
         {group.members.map((m) => {
-          const name = m.profile?.full_name ?? 'Member';
-          return (
-            <li key={m.user_id} className="flex items-center gap-3 px-4 py-3">
+          const real = m.profile?.full_name ?? 'Member';
+          const isMe = m.user_id === me;
+          const shown = format(m.user_id, real);
+          const content = (
+            <>
               <Avatar
-                name={name}
+                name={real}
                 seed={m.user_id}
                 size="sm"
                 className="size-10 border-0 text-label font-semibold"
               />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-heading font-medium">
-                  {name}
-                  {m.user_id === me && ' (You)'}
+                  {isMe ? `${real} (You)` : shown.main}
                 </p>
+                {!isMe && shown.secondary && (
+                  <p className="truncate text-caption text-muted">{shown.secondary}</p>
+                )}
                 <p className="text-small text-muted">Joined {formatDate(m.joined_at)}</p>
               </div>
               {m.role === 'creator' && (
                 <span className="shrink-0 rounded-full bg-primary-tint px-2 py-0.5 text-caption font-semibold text-primary">
                   Creator
                 </span>
+              )}
+              {!isMe && <Icon name="chevronRight" size={18} className="shrink-0 text-muted" />}
+            </>
+          );
+          return (
+            <li key={m.user_id}>
+              {isMe ? (
+                <div className="flex min-h-14 items-center gap-3 px-4 py-3">{content}</div>
+              ) : (
+                <Link
+                  to={`/people/${m.user_id}`}
+                  className="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-bg"
+                >
+                  {content}
+                </Link>
               )}
             </li>
           );

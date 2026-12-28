@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PairBalance, Payment, Settlement } from '@/features/payments/types';
+import { displayName, sameNameKeys } from '@/features/people/people';
+import type { Person } from '@/features/people/types';
 import type { Group, GroupMember } from '../types';
 import HomePage from './HomePage';
 
@@ -34,10 +36,22 @@ let pairs: PairBalance[] = [];
 let waiting: Payment[] = [];
 let settlements: Settlement[] = [];
 let myGroups: Group[] = [];
+let myPeople: Person[] = [];
 
 vi.mock('@/features/profile/hooks', () => ({
   useUserId: () => 'me',
   useMyProfile: () => ok({ full_name: 'Ali Khan' }),
+}));
+vi.mock('@/features/people/hooks', () => ({
+  useDisplayName: () => {
+    const sameNames = sameNameKeys(myPeople);
+    return {
+      people: myPeople,
+      sameNames,
+      format: (personId: string, fallback: string) =>
+        displayName(personId, fallback, myPeople, 'me', sameNames),
+    };
+  },
 }));
 vi.mock('@/features/payments/hooks', () => ({
   useMyOverview: () => ({
@@ -61,6 +75,7 @@ describe('Home: hidden groups and Total view', () => {
     pairs = [];
     waiting = [];
     settlements = [];
+    myPeople = [];
     myGroups = [
       group('g1', 'Office lunch', false, 'active'),
       group('g2', 'Murree Trip', true, 'archived'),
@@ -74,6 +89,8 @@ describe('Home: hidden groups and Total view', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Office lunch')).toBeInTheDocument();
+    // With no totals yet, Home still shows a People link when I have group members
+    expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('href', '/people');
     expect(screen.queryByText('Murree Trip')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Show hidden groups (1)' }));
     expect(screen.getByText('Murree Trip')).toBeInTheDocument();
@@ -139,8 +156,12 @@ describe('Home: hidden groups and Total view', () => {
       screen.getByRole('link', { name: '1 payment is waiting for you to confirm' }),
     ).toHaveAttribute('href', '/people/sara');
 
-    // Total with each person lists Sara with Waiting
+    // Total with each person lists Sara with Waiting and has a See all link to /people
     const peopleSection = screen.getByRole('region', { name: 'Total with each person' });
+    expect(within(peopleSection).getByRole('link', { name: 'See all' })).toHaveAttribute(
+      'href',
+      '/people',
+    );
     expect(within(peopleSection).getByRole('link', { name: /Sara/ })).toHaveAttribute(
       'href',
       '/people/sara',

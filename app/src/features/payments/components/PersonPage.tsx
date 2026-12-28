@@ -11,12 +11,19 @@ import {
   Icon,
   Input,
   ListGroup,
+  LoadingState,
   QueryBoundary,
   Sheet,
 } from '@/components/ui';
 import { expenseKeys } from '@/features/expenses/hooks';
 import { groupKeys, useMyGroups } from '@/features/groups/hooks';
 import type { Group } from '@/features/groups/types';
+import { NicknameSheet } from '@/features/people/components/NicknameSheet';
+import { RemovePersonSheet } from '@/features/people/components/RemovePersonSheet';
+import { StarButton } from '@/features/people/components/StarButton';
+import { useDisplayName, useMyPeople, useToggleFavorite } from '@/features/people/hooks';
+import { wouldRemoveUnsavedPerson } from '@/features/people/people';
+import type { Person } from '@/features/people/types';
 import { fetchPaymentMethods } from '@/features/profile/api';
 import { MethodIcon } from '@/features/profile/components/MethodIcon';
 import { usePaymentMethods, useUserId } from '@/features/profile/hooks';
@@ -52,9 +59,15 @@ function findPersonInGroups(groups: Group[], userId: string) {
   return null;
 }
 
-function resolveName(groups: Group[], pairSettlements: Settlement[], otherId: string): string {
+function resolveName(
+  groups: Group[],
+  pairSettlements: Settlement[],
+  savedPerson: Person | null,
+  otherId: string,
+): string {
   const inGroup = findPersonInGroups(groups, otherId)?.profile?.full_name;
   if (inGroup) return inGroup;
+  if (savedPerson?.full_name) return savedPerson.full_name;
   const first = pairSettlements[0];
   if (first) return first.payer_id === otherId ? first.payer_name : first.receiver_name;
   return 'Someone';
@@ -82,20 +95,24 @@ export default function PersonPage() {
   const goBack = useGoBack('/');
   const groups = useMyGroups();
   const overview = useMyOverview();
+  const myPeople = useMyPeople();
+  const { format, people } = useDisplayName();
   usePersonLiveUpdates(me, otherId);
 
-  const otherName =
-    groups.data && overview.settlements.data && otherId && otherId !== me
-      ? resolveName(
-          groups.data,
-          settlementsForPair(overview.settlements.data, me, otherId),
-          otherId,
-        )
-      : 'Total view';
+  const savedPerson = people.find((p) => p.person_id === otherId) ?? null;
+  const pairSettlementsForTitle =
+    overview.settlements.data && otherId && otherId !== me
+      ? settlementsForPair(overview.settlements.data, me, otherId)
+      : [];
+  const headerRealName =
+    groups.data && otherId && otherId !== me
+      ? resolveName(groups.data, pairSettlementsForTitle, savedPerson, otherId)
+      : null;
+  const headerTitle = headerRealName ? format(otherId, headerRealName).main : 'Total view';
 
   return (
     <>
-      <AppHeader title={otherName} onBack={goBack} />
+      <AppHeader title={headerTitle} onBack={goBack} />
       <main className="flex min-h-[calc(100dvh-80px)] flex-col gap-5 px-4 pb-8">
         <QueryBoundary
           query={groups}
@@ -123,11 +140,21 @@ export default function PersonPage() {
                       {(waiting) => {
                         const pairSettlements = settlementsForPair(settlements, me, otherId);
                         const member = findPersonInGroups(groupList, otherId);
-                        if (
-                          !otherId ||
-                          otherId === me ||
-                          (!member && pairSettlements.length === 0)
-                        ) {
+                        const inSaved = people.find((p) => p.person_id === otherId) ?? null;
+                        if (!otherId || otherId === me) {
+                          return (
+                            <EmptyState
+                              icon="group"
+                              title="Person not found"
+                              description="You don't share any groups or past settlements with this person."
+                            />
+                          );
+                        }
+                        // Wait until my_people() finishes before showing "Person not found"
+                        // (so saved-only people aren't flashed as not found). If it fails,
+                        // fall back to group membership + past settlements.
+                        if (!member && pairSettlements.length === 0 && !inSaved) {
+                          if (myPeople.isPending) return <LoadingState label="Loading…" />;
                           return (
                             <EmptyState
                               icon="group"
@@ -144,14 +171,20 @@ export default function PersonPage() {
                           me,
                           otherId,
                         );
-                        const name = resolveName(groupList, pairSettlements, otherId);
+                        const realName = resolveName(groupList, pairSettlements, inSaved, otherId);
+                        const shown = format(otherId, realName);
                         return (
                           <PersonContent
                             me={me}
                             otherId={otherId}
-                            otherName={name}
-                            otherPhone={member?.profile?.phone ?? null}
+                            otherName={shown.main}
+                            otherRealName={shown.realName}
+                            otherSecondary={shown.secondary}
+                            otherPhone={member?.profile?.phone ?? inSaved?.phone ?? null}
                             sharesGroup={!!member}
+                            savedPerson={inSaved}
+                            people={people}
+                            canManagePeople={!myPeople.isError && (!!member || !!inSaved)}
                             total={total}
                             pairSettlements={pairSettlements}
                           />
@@ -173,29 +206,66 @@ function PersonContent({
   me,
   otherId,
   otherName,
+  otherRealName,
+  otherSecondary,
   otherPhone,
   sharesGroup,
+  savedPerson,
+  people,
+  canManagePeople,
   total,
   pairSettlements,
 }: {
   me: string;
   otherId: string;
   otherName: string;
+  otherRealName: string;
+  otherSecondary: string | null;
   otherPhone: string | null;
   sharesGroup: boolean;
+  savedPerson: Person | null;
+  people: readonly Person[];
+  canManagePeople: boolean;
   total: PersonTotal;
   pairSettlements: Settlement[];
 }) {
   const qc = useQueryClient();
   const [payOpen, setPayOpen] = useState(false);
+  const [nickOpen, setNickOpen] = useState(false);
+  const [confirmUnstar, setConfirmUnstar] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const request = useRequestSettlement();
+  const toggleFav = useToggleFavorite();
   const myMethods = usePaymentMethods();
   const theirMethods = useQuery({
     queryKey: ['payment-methods', otherId],
     queryFn: () => fetchPaymentMethods(otherId),
     enabled: sharesGroup && total.net > 0,
   });
+
+  const isFavorite = savedPerson?.is_favorite ?? false;
+  const currentNickname = savedPerson?.nickname ?? null;
+
+  function handleStar() {
+    setNotice(null);
+    const next = !isFavorite;
+    if (!next && savedPerson && wouldRemoveUnsavedPerson(savedPerson, { favorite: false })) {
+      setConfirmUnstar(true);
+      return;
+    }
+    toggleFav.mutate(
+      { personId: otherId, on: next },
+      { onError: (err) => setNotice(describeError(err)) },
+    );
+  }
+
+  function doConfirmUnstar() {
+    setConfirmUnstar(false);
+    toggleFav.mutate(
+      { personId: otherId, on: false },
+      { onError: (err) => setNotice(describeError(err)) },
+    );
+  }
 
   const pending = total.pendingSettlement;
   const history = pairSettlements.filter((s) => s.status !== 'pending');
@@ -240,17 +310,20 @@ function PersonContent({
   const headlineColor = total.net > 0 ? 'text-owe' : total.net < 0 ? 'text-owed' : 'text-ink';
 
   const subtitle =
-    total.net === 0 && total.lines.length > 0
-      ? 'Your open groups cancel out to Rs 0. Confirm to settle up with no money sent.'
-      : total.lines.length === 0
-        ? `Settled with ${otherName}`
-        : `Across ${total.lines.length} ${total.lines.length === 1 ? 'group' : 'groups'}`;
+    !sharesGroup && pairSettlements.length === 0 && total.lines.length === 0
+      ? "You don't share a group right now."
+      : total.net === 0 && total.lines.length > 0
+        ? 'Your open groups cancel out to Rs 0. Confirm to settle up with no money sent.'
+        : total.lines.length === 0
+          ? `Settled with ${otherName}`
+          : `Across ${total.lines.length} ${total.lines.length === 1 ? 'group' : 'groups'}`;
 
+  // WhatsApp messages go to another person, so always use their real name—never a private nickname.
   const reminderHref =
     total.net < 0
       ? whatsappLink(
           totalReminderMessage({
-            toName: otherName.split(' ')[0] || otherName,
+            toName: otherRealName.split(' ')[0] || otherRealName,
             finalAmount: total.finalAmount,
             subtracted: total.subtracted,
             lines: total.lines.map((l) => ({
@@ -266,13 +339,53 @@ function PersonContent({
 
   return (
     <>
-      <Card className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <p className={`text-title font-bold tabular-nums ${headlineColor}`}>{headline}</p>
-          <p className="mt-1 text-small text-muted">{subtitle}</p>
+      <Card className="flex flex-col gap-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className={`text-title font-bold tabular-nums ${headlineColor}`}>{headline}</p>
+            {otherSecondary && <p className="mt-0.5 text-small text-muted">{otherSecondary}</p>}
+            <p className="mt-1 text-small text-muted">{subtitle}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {canManagePeople && (
+              <StarButton name={otherName} isFavorite={isFavorite} onToggle={handleStar} />
+            )}
+            <PersonAvatar id={otherId} name={otherRealName} />
+          </div>
         </div>
-        <PersonAvatar id={otherId} name={otherName} />
+        {canManagePeople && (
+          <div className="border-t border-line pt-2">
+            <button
+              type="button"
+              onClick={() => setNickOpen(true)}
+              className="inline-flex min-h-11 items-center text-small font-semibold text-primary"
+            >
+              {currentNickname ? 'Edit nickname' : 'Add nickname'}
+            </button>
+          </div>
+        )}
       </Card>
+
+      {nickOpen && (
+        <NicknameSheet
+          open={nickOpen}
+          onClose={() => setNickOpen(false)}
+          personId={otherId}
+          realName={otherRealName}
+          currentNickname={currentNickname}
+          person={savedPerson}
+          people={people}
+        />
+      )}
+      {confirmUnstar && (
+        <RemovePersonSheet
+          open
+          personName={otherRealName}
+          loading={toggleFav.isPending}
+          onConfirm={doConfirmUnstar}
+          onClose={() => setConfirmUnstar(false)}
+        />
+      )}
 
       {notice && <FormMessage>{notice}</FormMessage>}
 
@@ -399,6 +512,7 @@ function PersonContent({
               onClose={() => setPayOpen(false)}
               otherId={otherId}
               otherName={otherName}
+              otherRealName={otherRealName}
               amount={total.finalAmount}
               theirMethods={theirMethods.data ?? []}
               onTotalChanged={(msg) => {
@@ -630,6 +744,7 @@ function TotalIPaidSheet({
   onClose,
   otherId,
   otherName,
+  otherRealName,
   amount,
   theirMethods,
   onTotalChanged,
@@ -638,6 +753,7 @@ function TotalIPaidSheet({
   onClose: () => void;
   otherId: string;
   otherName: string;
+  otherRealName: string;
   amount: number;
   theirMethods: PaymentMethod[];
   onTotalChanged: (message: string) => void;
@@ -680,7 +796,11 @@ function TotalIPaidSheet({
         onClose();
       }}
       title={`I paid ${otherName}`}
-      description={`${otherName} will be asked to confirm. Your balances change once they do.`}
+      description={
+        otherName !== otherRealName
+          ? `${otherRealName} will be asked to confirm. Your balances change once they do.`
+          : `${otherName} will be asked to confirm. Your balances change once they do.`
+      }
     >
       <div className="rounded-control bg-bg px-4 py-3">
         <p className="text-caption text-muted">Full total amount (fixed)</p>

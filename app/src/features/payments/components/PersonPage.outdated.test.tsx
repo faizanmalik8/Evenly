@@ -90,6 +90,12 @@ vi.mock('@/features/groups/api', () => ({
   fetchMyGroups: vi.fn(async () => groupsData),
 }));
 
+vi.mock('@/features/people/api', () => ({
+  fetchMyPeople: vi.fn(async () => []),
+  setPersonFavorite: vi.fn(),
+  setPersonNickname: vi.fn(),
+}));
+
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
   return {
