@@ -36,6 +36,9 @@ ID
 	B4
 	Friend list
 	See all friends, remove a friend, or block a user.
+	B5
+	People list (replaces B1–B4)
+	Private per-user list of people you share a group with (plus anyone you starred or nicknamed). Shows Favourites (up to 50), Recent (top 5 calculated live from shared groups and bills, never stored), and All people, with search by nickname, real name or phone. Private nicknames appear on screen while real names stay visible on payment/confirmation screens and WhatsApp. No friend requests or stranger search.
 	C. Groups
 A group is one trip or outing (3 friends, 5, or many more) with its own members, expenses and balances.
 ID
