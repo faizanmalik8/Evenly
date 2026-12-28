@@ -1,13 +1,13 @@
 /**
- * Pakistani mobile numbers (NOTES.md, 2026-12-12).
- * The field shows a fixed "+92"; the user types the 10 digits that start with 3, e.g. 3001234567.
+ * Pakistani mobile numbers (NOTES.md, 2026-12-12, updated 2026-12-28).
+ * Accepts local or international Pakistani mobile forms (3001234567, 03001234567, 0300 1234567,
+ * 0300-1234567, 923001234567, +923001234567, 00923001234567).
  * Stored as E.164: +923001234567. Shown as 0300 1234567 (Figma Profile).
  */
 
 /** The prefix shown in front of the field. */
 export const PK_PREFIX = '+92';
 
-const LOCAL_RE = /^3\d{9}$/;
 const E164_RE = /^\+923\d{9}$/;
 
 /** Removes spaces, dashes and brackets people type or paste. Keeps digits and a leading +. */
@@ -15,23 +15,28 @@ export function cleanPhoneInput(raw: string): string {
   return raw.replace(/[\s\-()]/g, '');
 }
 
-/** Why the typed part is not valid, or null when it is. Typed part = what comes after +92. */
-export function phoneInputProblem(raw: string): string | null {
+/**
+ * Shared parser used by both phoneInputProblem() and toE164().
+ * Extracts the 10-digit Pakistani mobile number starting with 3 (e.g. 3001234567),
+ * or returns null when the input is not a valid Pakistani mobile number.
+ */
+export function extractLocalMobile(raw: string): string | null {
   const v = cleanPhoneInput(raw);
-  if (v === '') return 'Enter your mobile number';
-  if (!/^\d+$/.test(v)) return 'Use digits only';
-  if (v.startsWith('0') || v.startsWith('92'))
-    return 'Start with 3. Leave out the 0 or 92 at the front';
-  if (!v.startsWith('3')) return 'Pakistani mobile numbers start with 3';
-  if (v.length !== 10) return 'Enter the 10 digits after +92, e.g. 3001234567';
-  return LOCAL_RE.test(v) ? null : 'Enter the 10 digits after +92, e.g. 3001234567';
+  const m = /^(?:\+92|0092|92|0)?(3\d{9})$/.exec(v);
+  return m?.[1] ?? null;
 }
 
-/** Typed part (3001234567) -> E.164 (+923001234567). Throws if invalid: validate first. */
+/** Why the typed number is not valid, or null when it is. */
+export function phoneInputProblem(raw: string): string | null {
+  if (cleanPhoneInput(raw) === '') return 'Enter your mobile number';
+  return extractLocalMobile(raw) ? null : 'Enter a mobile number like 0300 1234567';
+}
+
+/** Any accepted Pakistani mobile form -> E.164 (+923001234567). Throws if invalid: validate first. */
 export function toE164(raw: string): string {
-  const v = cleanPhoneInput(raw);
-  if (!LOCAL_RE.test(v)) throw new Error('Invalid Pakistani mobile number');
-  return `${PK_PREFIX}${v}`;
+  const local = extractLocalMobile(raw);
+  if (!local) throw new Error('Invalid Pakistani mobile number');
+  return `${PK_PREFIX}${local}`;
 }
 
 /** E.164 (+923001234567) -> the typed part (3001234567), for filling an edit form. */
@@ -48,9 +53,8 @@ export function formatPhone(e164: string | null | undefined): string {
   return `${local.slice(0, 4)} ${local.slice(4)}`;
 }
 
-/** Wallet numbers (JazzCash, Easypaisa): accept 03001234567, 3001234567, +923001234567, 923001234567. */
+/** Wallet numbers (JazzCash, Easypaisa): accept 03001234567, 3001234567, +923001234567, 923001234567, 00923001234567. */
 export function normaliseWalletNumber(raw: string): string | null {
-  const v = cleanPhoneInput(raw);
-  const m = /^(?:\+92|92|0)?(3\d{9})$/.exec(v);
-  return m ? `0${m[1]}` : null;
+  const local = extractLocalMobile(raw);
+  return local ? `0${local}` : null;
 }
