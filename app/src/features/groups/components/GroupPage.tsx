@@ -244,7 +244,7 @@ function MembersList({
 
   function addedByLabel(adderId: string | null | undefined): string | null {
     if (!adderId) return null;
-    if (adderId === me) return 'Added by You';
+    if (adderId === me) return 'Added by you';
     const adder = group.everyone.find((x) => x.user_id === adderId);
     const shown = format(adderId, adder?.profile?.full_name ?? 'a member');
     return `Added by ${shown.main}`;

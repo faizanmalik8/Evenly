@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Person } from '@/features/people/types';
@@ -253,5 +254,28 @@ describe('CreateGroupPage & GroupReadyPage', () => {
     expect(
       screen.getByText("You've reached 100 adds for today. Try again later."),
     ).toBeInTheDocument();
+  });
+
+  it('does not submit on Enter in Search people, but still submits on Enter in Group name', async () => {
+    const user = userEvent.setup();
+    mockCreateGroup.mockResolvedValue('g-1');
+    renderWithQuery(
+      <Routes>
+        <Route path="/groups/new" element={<CreateGroupPage />} />
+        <Route path="/groups/:id/ready" element={<GroupReadyPage />} />
+      </Routes>,
+      ['/groups/new'],
+    );
+
+    const nameInput = screen.getByLabelText(/Group name/i);
+    await user.type(nameInput, 'Murree Trip');
+
+    const searchInput = await screen.findByLabelText('Search people');
+    await user.type(searchInput, 'Ali{Enter}');
+    expect(mockCreateGroup).not.toHaveBeenCalled();
+    expect(mockCreateGroupWithPeople).not.toHaveBeenCalled();
+
+    await user.type(nameInput, '{Enter}');
+    await waitFor(() => expect(mockCreateGroup).toHaveBeenCalledWith('Murree Trip'));
   });
 });

@@ -58,6 +58,14 @@ declare
   hist_rec   record;
 begin
   -- ------------------------------------------------------------------ setup
+  -- PostgREST embeds profile:profiles(...) on group_members; more than one FK to profiles causes PGRST201.
+  select count(*) into cnt
+    from pg_constraint
+   where conrelid = 'public.group_members'::regclass
+     and confrelid = 'public.profiles'::regclass
+     and contype = 'f';
+  assert cnt = 1, 'group_members must have exactly one foreign key to public.profiles';
+
   insert into auth.users (id, email)
   values
     (u_manan,    'manan-direct@example.test'),

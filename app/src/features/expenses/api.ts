@@ -115,6 +115,23 @@ export async function createExpense(expense: NewExpense): Promise<string> {
   }
 }
 
+/** Expense IDs in a list that currently have a pending change request. */
+export async function fetchPendingChangeExpenseIds(expenseIds: string[]): Promise<string[]> {
+  if (expenseIds.length === 0) return [];
+  try {
+    const data = unwrap(
+      await getSupabase()
+        .from('expense_change_requests')
+        .select('expense_id')
+        .in('expense_id', expenseIds)
+        .eq('status', 'pending'),
+    );
+    return (data as { expense_id: string }[]).map((r) => r.expense_id);
+  } catch (e) {
+    return explainMissing(e);
+  }
+}
+
 /** The change waiting for approval on a bill, if any. */
 export async function fetchPendingChange(expenseId: string): Promise<ChangeRequest | null> {
   try {

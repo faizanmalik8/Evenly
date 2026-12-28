@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Card, FormMessage, Sheet } from '@/components/ui';
-import { requestBillReview } from '@/features/expenses/api';
+import { fetchPendingChangeExpenseIds, requestBillReview } from '@/features/expenses/api';
 import { useGroupExpenses } from '@/features/expenses/hooks';
 import type { Expense } from '@/features/expenses/types';
 import { myLines } from '@/features/payments/balances';
@@ -80,6 +80,14 @@ export function AddedBanner({ group, me }: { group: Group; me: string }) {
     );
   }, [expenses.data, me]);
 
+  const myBillIds = useMemo(() => myBills.map((b) => b.id), [myBills]);
+  const pendingIdsQuery = useQuery({
+    queryKey: ['expenses', 'pending-ids', group.id, myBillIds],
+    queryFn: () => fetchPendingChangeExpenseIds(myBillIds),
+    enabled: billsOpen && myBillIds.length > 0,
+  });
+  const pendingBillIds = useMemo(() => new Set(pendingIdsQuery.data ?? []), [pendingIdsQuery.data]);
+
   if (!myMember || !myMember.added_by || myMember.add_answered_at) return null;
 
   const adder = group.everyone.find((m) => m.user_id === myMember.added_by);
@@ -97,7 +105,9 @@ export function AddedBanner({ group, me }: { group: Group; me: string }) {
       (s.payer_id === me || s.receiver_id === me) &&
       s.lines.some((l) => l.group_id === group.id),
   );
-  const canLeaveNow = balanceIsZero && !hasWaitingPayment && !hasWaitingSettlement;
+  const leaveChecksLoaded = balances.isSuccess && payments.isSuccess && settlements.isSuccess;
+  const canLeaveNow =
+    leaveChecksLoaded && balanceIsZero && !hasWaitingPayment && !hasWaitingSettlement;
 
   async function handleNotPart() {
     answer.reset();
@@ -198,7 +208,8 @@ export function AddedBanner({ group, me }: { group: Group; me: string }) {
               {myBills.map((b) => {
                 const share = b.shares.find((s) => s.user_id === me);
                 const payer = b.payers.find((p) => p.user_id === me);
-                const serverStatus = billStatuses[b.id];
+                const serverStatus =
+                  billStatuses[b.id] ?? (pendingBillIds.has(b.id) ? 'already_waiting' : undefined);
                 const isFunder = Boolean(payer);
                 const isLocked = b.status === 'locked';
                 const canAskOne =
@@ -206,6 +217,18 @@ export function AddedBanner({ group, me }: { group: Group; me: string }) {
                   !isLocked &&
                   serverStatus !== 'requested' &&
                   serverStatus !== 'already_waiting';
+                const badgeText =
+                  serverStatus === 'requested'
+                    ? 'Requested'
+                    : serverStatus === 'already_waiting'
+                      ? 'Waiting'
+                      : serverStatus
+                        ? 'Needs action'
+                        : isLocked
+                          ? 'Locked'
+                          : isFunder
+                            ? 'You paid'
+                            : 'Open';
 
                 return (
                   <li key={b.id} className="flex flex-col gap-2 px-3.5 py-3">
@@ -224,15 +247,7 @@ export function AddedBanner({ group, me }: { group: Group; me: string }) {
                         </p>
                       </div>
                       <span className="shrink-0 rounded-full bg-track px-2 py-0.5 text-caption font-medium text-muted">
-                        {serverStatus
-                          ? serverStatus === 'requested'
-                            ? 'Requested'
-                            : 'Needs action'
-                          : isLocked
-                            ? 'Locked'
-                            : isFunder
-                              ? 'You paid'
-                              : 'Open'}
+                        {badgeText}
                       </span>
                     </div>
 

@@ -155,6 +155,9 @@ export function PeoplePicker({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.preventDefault();
+          }}
           placeholder="Search people by name or phone"
           aria-label="Search people"
           disabled={disabled}

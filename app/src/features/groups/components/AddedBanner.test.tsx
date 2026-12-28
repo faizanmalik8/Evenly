@@ -10,9 +10,12 @@ import { AddedBanner } from './AddedBanner';
 const mockAnswerGroupAdd = vi.fn();
 const mockRequestGroupBillReviews = vi.fn();
 const mockRequestBillReview = vi.fn();
+const mockFetchPendingChangeExpenseIds = vi.fn<() => Promise<string[]>>();
 const mockLeaveGroup = vi.fn();
 const mockExpenses = vi.fn<() => Expense[]>();
-const mockBalances = vi.fn();
+const mockBalancesQuery = vi.fn();
+const mockPaymentsQuery = vi.fn();
+const mockSettlementsQuery = vi.fn();
 
 vi.mock('@/features/people/hooks', () => ({
   useDisplayName: () => ({
@@ -37,13 +40,14 @@ vi.mock('@/features/expenses/api', async (importOriginal) => {
   return {
     ...actual,
     requestBillReview: (...args: unknown[]) => mockRequestBillReview(...args),
+    fetchPendingChangeExpenseIds: () => mockFetchPendingChangeExpenseIds(),
   };
 });
 
 vi.mock('@/features/payments/hooks', () => ({
-  useGroupBalances: () => ({ data: mockBalances() }),
-  useGroupPayments: () => ({ data: [] }),
-  useMySettlements: () => ({ data: [] }),
+  useGroupBalances: () => mockBalancesQuery(),
+  useGroupPayments: () => mockPaymentsQuery(),
+  useMySettlements: () => mockSettlementsQuery(),
 }));
 
 vi.mock('../api', async (importOriginal) => {
@@ -152,7 +156,25 @@ function renderBanner(group: Group) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockExpenses.mockReturnValue([]);
-  mockBalances.mockReturnValue([]);
+  mockFetchPendingChangeExpenseIds.mockResolvedValue([]);
+  mockBalancesQuery.mockReturnValue({
+    data: [],
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+  });
+  mockPaymentsQuery.mockReturnValue({
+    data: [],
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+  });
+  mockSettlementsQuery.mockReturnValue({
+    data: [],
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+  });
 });
 
 describe('AddedBanner', () => {
@@ -203,5 +225,57 @@ describe('AddedBanner', () => {
 
     // Balance is zero and nothing is waiting -> Leave group button is visible.
     expect(screen.getByRole('button', { name: 'Leave group' })).toBeInTheDocument();
+  });
+
+  it('hides Leave group while balances, payments or settlements are still loading or failed', async () => {
+    mockExpenses.mockReturnValue([SAMPLE_BILL]);
+    mockBalancesQuery.mockReturnValue({
+      data: undefined,
+      isSuccess: false,
+      isPending: true,
+      isError: false,
+    });
+    const { unmount } = renderBanner(makeGroup());
+    fireEvent.click(screen.getByRole('button', { name: "I'm not part of this" }));
+    expect(await screen.findByText('Dinner')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Leave group' })).not.toBeInTheDocument();
+    unmount();
+
+    mockBalancesQuery.mockReturnValue({
+      data: [],
+      isSuccess: true,
+      isPending: false,
+      isError: false,
+    });
+    mockSettlementsQuery.mockReturnValue({
+      data: undefined,
+      isSuccess: false,
+      isPending: false,
+      isError: true,
+    });
+    renderBanner(makeGroup());
+    fireEvent.click(screen.getByRole('button', { name: "I'm not part of this" }));
+    expect(await screen.findByText('Dinner')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Leave group' })).not.toBeInTheDocument();
+  });
+
+  it('shows Waiting for already_waiting and persists pending state from expense_change_requests', async () => {
+    mockExpenses.mockReturnValue([SAMPLE_BILL]);
+    mockRequestGroupBillReviews.mockResolvedValue([
+      { expense_id: 'e-1', status: 'already_waiting' },
+    ]);
+    mockFetchPendingChangeExpenseIds.mockResolvedValue(['e-1']);
+    renderBanner(makeGroup());
+
+    fireEvent.click(screen.getByRole('button', { name: "I'm not part of this" }));
+    expect(await screen.findByText('Waiting')).toBeInTheDocument();
+    expect(screen.queryByText('Needs action')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ask to take me off' })).not.toBeInTheDocument();
+
+    // Close and reopen the sheet -> still shows Waiting from expense_change_requests.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: "I'm not part of this" }));
+    expect(await screen.findByText('Waiting')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ask to take me off' })).not.toBeInTheDocument();
   });
 });

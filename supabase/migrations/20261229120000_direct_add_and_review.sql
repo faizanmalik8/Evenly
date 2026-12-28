@@ -14,11 +14,14 @@
 
 -- ------------------------------------------------------------------ schema
 
+-- added_by and removed_by reference auth.users (not public.profiles) so group_members keeps
+-- exactly one foreign key to public.profiles. Otherwise PostgREST fails with PGRST201 on
+-- "profile:profiles(...)" in both the current live app and the new app.
 alter table public.group_members
-  add column added_by        uuid references public.profiles (id) on delete set null,
+  add column added_by        uuid references auth.users (id) on delete set null,
   add column added_at        timestamptz,
   add column add_answered_at timestamptz,
-  add column removed_by      uuid references public.profiles (id) on delete set null;
+  add column removed_by      uuid references auth.users (id) on delete set null;
 
 -- Supports the 100 direct-adds-per-24h rate limit in add_group_members / create_group_with_people.
 create index group_members_added_by_idx
