@@ -42,7 +42,11 @@ export function useGroup(id: string) {
 
 function useInvalidateGroups() {
   const qc = useQueryClient();
-  return () => qc.invalidateQueries({ queryKey: groupKeys.all });
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: groupKeys.all }),
+      qc.invalidateQueries({ queryKey: ['people'] }),
+    ]);
 }
 
 /** Deleting hides the group, its bills and payments, so refresh all of them. */
@@ -56,6 +60,7 @@ export function useDeleteGroup(groupId: string) {
         qc.invalidateQueries({ queryKey: groupKeys.all }),
         qc.invalidateQueries({ queryKey: ['payments'] }),
         qc.invalidateQueries({ queryKey: ['expenses'] }),
+        qc.invalidateQueries({ queryKey: ['people'] }),
       ]);
     },
   });
@@ -98,7 +103,10 @@ export function useLeaveGroup(groupId: string) {
     mutationFn: () => leaveGroup(groupId),
     onSuccess: () => {
       qc.removeQueries({ queryKey: groupKeys.one(groupId) });
-      return qc.invalidateQueries({ queryKey: groupKeys.mine() });
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: groupKeys.mine() }),
+        qc.invalidateQueries({ queryKey: ['people'] }),
+      ]);
     },
   });
 }
@@ -118,7 +126,10 @@ export function useGroupLiveUpdates(groupId: string) {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'group_members', filter: `group_id=eq.${groupId}` },
-        refresh,
+        () => {
+          refresh();
+          void qc.invalidateQueries({ queryKey: ['people'] });
+        },
       )
       .on(
         'postgres_changes',

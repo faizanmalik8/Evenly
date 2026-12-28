@@ -59,6 +59,7 @@ export function useCreateExpense(groupId: string) {
       Promise.all([
         qc.invalidateQueries({ queryKey: expenseKeys.group(groupId) }),
         qc.invalidateQueries({ queryKey: groupKeys.all }),
+        qc.invalidateQueries({ queryKey: ['people'] }),
       ]),
   });
 }
@@ -84,6 +85,7 @@ function useRefreshExpenses() {
     Promise.all([
       qc.invalidateQueries({ queryKey: expenseKeys.all }),
       qc.invalidateQueries({ queryKey: groupKeys.all }),
+      qc.invalidateQueries({ queryKey: ['people'] }),
     ]);
 }
 
