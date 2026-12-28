@@ -20,6 +20,7 @@ import { useUserId } from '@/features/profile/hooks';
 import { formatDate } from '@/lib/dates';
 import { describeError } from '@/lib/queryClient';
 import { useGoBack } from '@/lib/useGoBack';
+import { AddedBanner } from './AddedBanner';
 import { DeleteGroupSheet } from './DeleteGroupSheet';
 import {
   useAddGroupMembers,
@@ -78,6 +79,7 @@ export default function GroupPage() {
           {(g) =>
             g ? (
               <>
+                <AddedBanner group={g} me={me} />
                 {g.status === 'archived' && (
                   <p className="rounded-control bg-track px-4 py-3 text-small text-muted">
                     This group is archived. Everything stays readable, but nothing new can be added

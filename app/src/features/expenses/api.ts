@@ -191,3 +191,23 @@ export async function decideChange(
 export async function cancelChange(requestId: string): Promise<void> {
   unwrap(await getSupabase().rpc('cancel_expense_change', { p_request: requestId }));
 }
+
+export async function requestBillReview(
+  expenseId: string,
+  type: 'not_on_bill' | 'wrong_share',
+  amount?: number | null,
+  reason?: string | null,
+): Promise<string> {
+  try {
+    return unwrap(
+      await getSupabase().rpc('request_bill_review', {
+        p_expense: expenseId,
+        p_type: type,
+        p_amount: amount ?? null,
+        p_reason: reason ?? null,
+      }),
+    ) as string;
+  } catch (e) {
+    return explainMissing(e);
+  }
+}
