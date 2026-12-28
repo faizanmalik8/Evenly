@@ -155,6 +155,19 @@ describe('historyLine', () => {
       text: 'Ali confirmed a payment from Sara, so the bill is locked',
       details: ['Rs 1,200 of it counted against this bill'],
     });
+    expect(
+      historyLine(
+        entry({
+          action: 'locked',
+          new_data: { settlement_id: 's1', payer_id: 'sara', receiver_id: 'ali' },
+        }),
+        name,
+        category,
+      ),
+    ).toEqual({
+      text: 'Sara and Ali settled up, so the bill is locked',
+      details: [],
+    });
   });
 
   it('lists the changes of an edit and of a request', () => {

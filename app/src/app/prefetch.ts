@@ -6,6 +6,7 @@ import {
   fetchGroupBalances,
   fetchGroupSummary,
   fetchMyBalances,
+  fetchMySettlements,
   fetchMyWaitingPayments,
 } from '@/features/payments/api';
 import { paymentKeys } from '@/features/payments/hooks';
@@ -26,6 +27,10 @@ export function prefetchHome(qc: QueryClient, me: string) {
   void qc.prefetchQuery({
     queryKey: paymentKeys.myWaiting(me),
     queryFn: () => fetchMyWaitingPayments(me),
+  });
+  void qc.prefetchQuery({
+    queryKey: paymentKeys.mySettlements(me),
+    queryFn: fetchMySettlements,
   });
   void qc.prefetchQuery({
     queryKey: expenseKeys.categories(me),

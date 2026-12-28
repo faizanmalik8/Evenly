@@ -3,11 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Group } from '@/features/groups/types';
-import type { GroupSummary, PairBalance, Payment } from '../types';
+import type { GroupSummary, PairBalance, Payment, Settlement } from '../types';
 import { BalancesTab } from './BalancesTab';
 
 let pairs: PairBalance[] = [];
+let allPairs: PairBalance[] = [];
 let payments: Payment[] = [];
+let settlements: Settlement[] = [];
+let myGroups: Group[] = [];
 let summary: GroupSummary = { total_pending: 0, open_pairs: 0, step_count: 0, my_steps: [] };
 const respond = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, error: null };
 const cancel = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, error: null };
@@ -16,8 +19,17 @@ vi.mock('../hooks', () => ({
   useGroupBalances: () => ok(pairs),
   useGroupPayments: () => ok(payments),
   useGroupSummary: () => ok(summary),
+  useMyOverview: () => ({
+    balances: ok(allPairs),
+    waiting: ok([]),
+    settlements: ok(settlements),
+  }),
   useRespondPayment: () => respond,
   useCancelPayment: () => cancel,
+}));
+
+vi.mock('@/features/groups/hooks', () => ({
+  useMyGroups: () => ok(myGroups),
 }));
 
 vi.mock('@/features/profile/hooks', () => ({
@@ -56,6 +68,7 @@ const payment = (change: Partial<Payment>): Payment => ({
   note: 'ref 42',
   status: 'pending',
   reject_reason: null,
+  settlement_id: null,
   created_at: '2026-12-13T10:00:00Z',
   responded_at: null,
   ...change,
@@ -76,7 +89,10 @@ describe('Balances tab', () => {
       { group_id: 'g1', user_a: 'ali', user_b: 'sara', a_owes_b: -1600 },
       { group_id: 'g1', user_a: 'ali', user_b: 'zaid', a_owes_b: -400 },
     ];
+    allPairs = pairs;
     payments = [];
+    settlements = [];
+    myGroups = [group];
     summary = { total_pending: 2000, open_pairs: 2, step_count: 2, my_steps: [] };
   });
 
@@ -168,6 +184,45 @@ describe('Balances tab', () => {
     expect(
       screen.getByRole('link', { name: 'Remind Zaid on WhatsApp' }).getAttribute('href'),
     ).toMatch(/^https:\/\/wa\.me\/\?text=/);
+  });
+
+  it('replaces Pay with Waiting in total view when a total settlement is pending', () => {
+    settlements = [
+      {
+        id: 's1',
+        payer_id: 'sara',
+        receiver_id: 'ali',
+        payer_name: 'Sara',
+        receiver_name: 'Ali',
+        amount: 1600,
+        from_method: null,
+        to_method: null,
+        note: null,
+        status: 'pending',
+        reject_reason: null,
+        created_at: '2026-12-28T10:00:00Z',
+        responded_at: null,
+        lines: [],
+      },
+    ];
+    renderAs('sara');
+    expect(screen.queryByRole('link', { name: 'Pay' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Waiting in total view' })).toHaveAttribute(
+      'href',
+      '/people/ali',
+    );
+  });
+
+  it('shows See total when sharing more than one open group and formats total settlement rows', () => {
+    const g2 = { ...group, id: 'g2', name: 'Dinner' } as unknown as Group;
+    myGroups = [group, g2];
+    allPairs = [...pairs, { group_id: 'g2', user_a: 'ali', user_b: 'sara', a_owes_b: 400 }];
+    payments = [payment({ id: 'p-tot', status: 'confirmed', settlement_id: 's1' })];
+
+    renderAs('sara');
+    expect(screen.getByRole('link', { name: 'See total' })).toHaveAttribute('href', '/people/ali');
+    expect(screen.getByText('Settled in total with Ali')).toBeInTheDocument();
+    expect(screen.queryByText(/paid Ali Rs 1,000/)).not.toBeInTheDocument();
   });
 });
 

@@ -145,7 +145,7 @@ export function useGroupLiveUpdates(groupId: string) {
         { event: '*', schema: 'public', table: 'expense_change_approvals' },
         () => void qc.invalidateQueries({ queryKey: ['expenses'] }),
       )
-      // Payments (Phase 5): balances, chips and bill locks change with them.
+      // Payments and total settlements: balances, chips and bill locks change with them.
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'payments', filter: `group_id=eq.${groupId}` },
@@ -154,6 +154,10 @@ export function useGroupLiveUpdates(groupId: string) {
           void qc.invalidateQueries({ queryKey: ['expenses'] });
         },
       )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'settlements' }, () => {
+        void qc.invalidateQueries({ queryKey: ['payments'] });
+        void qc.invalidateQueries({ queryKey: ['expenses'] });
+      })
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);

@@ -13,7 +13,7 @@ Area
 	Expenses
 	categories, expenses, expense_payers, expense_items, expense_item_shares, expense_shares, expense_debts
 	Payments
-	payments, payment_allocations (ledger_adjustments deferred: Simplify is preview only in v1)
+	payments, payment_allocations, settlements, settlement_lines, settlement_bills (ledger_adjustments deferred: Simplify is preview only in v1)
 	Edits and audit
 	expense_change_requests, expense_change_approvals, expense_history
 	Notifications
@@ -38,6 +38,7 @@ create type member_status       as enum ('active','left');
 create type split_mode          as enum ('equal','by_item','custom');
 create type expense_status      as enum ('open','locked','deleted');
 create type payment_status      as enum ('pending','confirmed','rejected','cancelled');
+create type settlement_status   as enum ('pending','confirmed','rejected','cancelled','outdated');
 create type request_status      as enum ('pending','approved','rejected','cancelled','outdated');
 3. Identity and friends
 create table profiles (
@@ -248,9 +249,53 @@ Mode
   note          text,
   status        payment_status not null default 'pending',
   reject_reason text,
+  settlement_id uuid references settlements(id) on delete set null, -- set when created by a Total view settlement
   created_at    timestamptz not null default now(),
   responded_at  timestamptz,
   check (payer_id <> receiver_id)
+);
+
+
+-- Total view (NOTES 2026-12-28): settle net balances between two people across all active shared groups
+create table settlements (
+  id              uuid primary key default gen_random_uuid(),
+  payer_id        uuid not null references profiles(id),
+  receiver_id     uuid not null references profiles(id),
+  payer_name      text not null,
+  receiver_name   text not null,
+  amount          integer not null check (amount >= 0),
+  from_method_id  uuid references payment_methods(id) on delete set null,
+  from_method     text,
+  to_method_id    uuid references payment_methods(id) on delete set null,
+  to_method       text,
+  note            text,
+  status          settlement_status not null default 'pending',
+  reject_reason   text,
+  created_at      timestamptz not null default now(),
+  responded_at    timestamptz,
+  check (payer_id <> receiver_id)
+);
+-- unique partial index: at most one pending settlement per pair in either direction
+
+create table settlement_lines (
+  settlement_id uuid not null references settlements(id) on delete cascade,
+  group_id      uuid not null references groups(id) on delete cascade,
+  group_name    text not null,
+  debtor_id     uuid not null references profiles(id),
+  creditor_id   uuid not null references profiles(id),
+  amount        integer not null check (amount > 0 and amount <= 10000000),
+  primary key (settlement_id, group_id),
+  check (debtor_id <> creditor_id)
+);
+
+create table settlement_bills (
+  settlement_id uuid not null references settlements(id) on delete cascade,
+  expense_id    uuid not null references expenses(id) on delete cascade,
+  debtor_id     uuid not null references profiles(id),
+  creditor_id   uuid not null references profiles(id),
+  amount        integer not null check (amount > 0),
+  primary key (settlement_id, expense_id, debtor_id, creditor_id),
+  check (debtor_id <> creditor_id)
 );
 
 
@@ -309,7 +354,8 @@ create table notifications (
   user_id    uuid not null references profiles(id) on delete cascade,
   type       text not null,             -- member_joined, expense_added, change_requested, change_approved,
                                         -- change_rejected, payment_sent, payment_confirmed, payment_rejected,
-                                        -- balance_overdue (check constraint)
+                                        -- balance_overdue, settlement_sent, settlement_confirmed,
+                                        -- settlement_rejected, settlement_outdated (check constraint)
   -- title = headline ("Ali added Dinner, Rs 1,200"); body = detail · group name; data.url = screen to open
   title      text not null,
   body       text not null,
@@ -419,7 +465,13 @@ Name
 	"I paid": at most what the payer owes that person in the group now, minus their waiting payments. The payer can cancel while it waits
 	respond_payment(payment_id, confirm, reason)
 	Function (security definer)
-	The receiver confirms or rejects (reason required). Confirm re-checks the amount, writes payment_allocations against the payer's bills with the receiver, oldest first, locks each bill that receives money, marks its waiting change requests outdated and writes a 'locked' history row
+	The receiver confirms or rejects (reason required; null confirm refused). Confirm re-checks the amount, writes payment_allocations against the payer's bills with the receiver, oldest first (skipping bills already covered by a confirmed total settlement between them), locks each bill that receives money, marks its waiting change requests outdated and writes a 'locked' history row
+	request_settlement(other, expected_amount, from_method, to_method, note), cancel_settlement(settlement_id), respond_settlement(settlement_id, confirm, reason)
+	Functions (security definer)
+	Total view (NOTES 2026-12-28): request, cancel or answer a cross-group total settlement between auth.uid() and one other person. Uses a shared pair advisory lock (lock_pair) with record_payment. Confirm locks covered bills in id order first, verifies none changed (else marks outdated and returns 'outdated'), inserts one confirmed payment per line, allocates oldest-first, and locks all covered bills with a private-safe history entry (no amount)
+	lock_pair(u1, u2), bill_settled_between(expense_id, u1, u2)
+	Functions (internal)
+	Fixed-order pair advisory lock and check for bills already covered by a confirmed total settlement between two people
 	pair_owed(group_id, debtor, creditor), method_label(method, owner)
 	Functions (internal)
 	Signed amount one person owes another in a group; text copy of a saved account
@@ -477,9 +529,13 @@ Table
 	Only through add_category
 	payments
 	Only the payer and the receiver, while members (NOTES 2026-12-19, migration 20261220120000)
+	Only through record_payment, cancel_payment, respond_payment and respond_settlement
 	payment_allocations
-	Members of the group (bill history)
-	Only through record_payment, cancel_payment and respond_payment
+	Only the payer and the receiver of the linked payment (migration 20261228120000)
+	System only (respond_payment, respond_settlement)
+	settlements, settlement_lines, settlement_bills
+	Only the payer and the receiver (migration 20261228120000)
+	Only through request_settlement, cancel_settlement and respond_settlement
 	expense_history
 	Members of the group
 	System only

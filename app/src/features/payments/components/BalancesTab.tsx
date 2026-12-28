@@ -11,6 +11,7 @@ import {
   Sheet,
 } from '@/components/ui';
 import { fullName } from '@/features/expenses/people';
+import { useMyGroups } from '@/features/groups/hooks';
 import type { Group } from '@/features/groups/types';
 import { formatDateTime } from '@/lib/dates';
 import { formatRs } from '@/lib/money';
@@ -21,8 +22,10 @@ import {
   useGroupBalances,
   useGroupPayments,
   useGroupSummary,
+  useMyOverview,
   useRespondPayment,
 } from '../hooks';
+import { openGroupCountWith, pendingSettlementForPair } from '../settlements';
 import type { PairBalance, Payment } from '../types';
 import { PaymentChip, PersonAvatar } from './parts';
 import { SimplifySheet } from './SimplifySheet';
@@ -72,6 +75,11 @@ function Balances({
   const toAnswer = payments.filter((p) => p.status === 'pending' && p.receiver_id === me);
   const active = group.status === 'active';
   const summary = useGroupSummary(group.id);
+  const overview = useMyOverview();
+  const allGroups = useMyGroups();
+  const allPairs = overview?.balances?.data ?? [];
+  const allSettlements = overview?.settlements?.data ?? [];
+  const myGroups = allGroups?.data ?? [group];
   const [simplifying, setSimplifying] = useState(false);
 
   if (pairs.every((p) => p.a_owes_b === 0) && payments.length === 0) {
@@ -121,6 +129,8 @@ function Balances({
           <ListGroup>
             {owe.map((l) => {
               const waiting = waitingTo(payments, me, l.userId);
+              const pendingTotal = pendingSettlementForPair(allSettlements, me, l.userId);
+              const multiGroup = openGroupCountWith(allPairs, myGroups, me, l.userId) > 1;
               return (
                 <div key={l.userId} className="flex items-center gap-3 px-4 py-3">
                   <PersonAvatar id={l.userId} name={name(l.userId)} />
@@ -134,14 +144,32 @@ function Balances({
                         {formatRs(waiting)} sent, waiting for {name(l.userId)}
                       </p>
                     )}
+                    {multiGroup && !pendingTotal && (
+                      <Link
+                        to={`/people/${l.userId}`}
+                        className="mt-1 inline-flex min-h-11 items-center text-small font-semibold text-primary"
+                      >
+                        See total
+                      </Link>
+                    )}
                   </div>
-                  {active && waiting < l.amount && (
+                  {pendingTotal ? (
                     <Link
-                      to={`/groups/${group.id}/pay/${l.userId}`}
-                      className="inline-flex min-h-11 shrink-0 items-center rounded-control bg-primary px-4 text-small font-semibold text-white"
+                      to={`/people/${l.userId}`}
+                      className="inline-flex min-h-11 shrink-0 items-center rounded-control bg-waiting-bg px-3 text-small font-semibold text-waiting"
                     >
-                      Pay
+                      Waiting in total view
                     </Link>
+                  ) : (
+                    active &&
+                    waiting < l.amount && (
+                      <Link
+                        to={`/groups/${group.id}/pay/${l.userId}`}
+                        className="inline-flex min-h-11 shrink-0 items-center rounded-control bg-primary px-4 text-small font-semibold text-white"
+                      >
+                        Pay
+                      </Link>
+                    )
                   )}
                 </div>
               );
@@ -158,18 +186,29 @@ function Balances({
           <p className="text-small text-muted">Nobody owes you in this group.</p>
         ) : (
           <ListGroup>
-            {owed.map((l) => (
-              <div key={l.userId} className="flex items-center gap-3 px-4 py-3">
-                <PersonAvatar id={l.userId} name={name(l.userId)} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-heading font-medium">{name(l.userId)}</p>
-                  <p className="text-small font-semibold text-owed">
-                    Owes you {formatRs(l.amount)}
-                  </p>
+            {owed.map((l) => {
+              const multiGroup = openGroupCountWith(allPairs, myGroups, me, l.userId) > 1;
+              return (
+                <div key={l.userId} className="flex items-center gap-3 px-4 py-3">
+                  <PersonAvatar id={l.userId} name={name(l.userId)} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-heading font-medium">{name(l.userId)}</p>
+                    <p className="text-small font-semibold text-owed">
+                      Owes you {formatRs(l.amount)}
+                    </p>
+                    {multiGroup && (
+                      <Link
+                        to={`/people/${l.userId}`}
+                        className="mt-1 inline-flex min-h-11 items-center text-small font-semibold text-primary"
+                      >
+                        See total
+                      </Link>
+                    )}
+                  </div>
+                  <RemindOnWhatsApp group={group} userId={l.userId} amount={l.amount} />
                 </div>
-                <RemindOnWhatsApp group={group} userId={l.userId} amount={l.amount} />
-              </div>
-            ))}
+              );
+            })}
           </ListGroup>
         )}
       </section>
@@ -201,14 +240,19 @@ function PaymentRow({
 }) {
   const cancel = useCancelPayment();
   const mineWaiting = p.status === 'pending' && p.payer_id === me;
+  const otherId = p.payer_id === me ? p.receiver_id : p.payer_id;
   return (
     <div className="flex flex-col gap-1 px-4 py-3">
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 text-body">
-          <span className="font-semibold">{name(p.payer_id)}</span> paid{' '}
-          <span className="font-semibold">{name(p.receiver_id)}</span>{' '}
-          <span className="font-semibold tabular-nums">{formatRs(p.amount)}</span>
-        </p>
+        {p.settlement_id ? (
+          <p className="min-w-0 text-body font-semibold">Settled in total with {name(otherId)}</p>
+        ) : (
+          <p className="min-w-0 text-body">
+            <span className="font-semibold">{name(p.payer_id)}</span> paid{' '}
+            <span className="font-semibold">{name(p.receiver_id)}</span>{' '}
+            <span className="font-semibold tabular-nums">{formatRs(p.amount)}</span>
+          </p>
+        )}
         <PaymentChip status={p.status} />
       </div>
       <p className="text-caption text-muted">{formatDateTime(p.created_at)}</p>

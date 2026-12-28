@@ -16,10 +16,15 @@ describe('notificationLink', () => {
     expect(notificationLink({ data: { url: `/groups/${G}/pay/${E}` } })).toBe(
       `/groups/${G}/pay/${E}`,
     );
+    // total settlement notifications open the other person's Total view
+    expect(notificationLink({ data: { url: `/people/${E}` } })).toBe(`/people/${E}`);
   });
 
   it('never follows other links', () => {
     for (const url of [
+      '/people/abc',
+      `/people/${E}/x`,
+      '/people/../profile',
       'https://evil.example',
       '//evil.example',
       '/profile',

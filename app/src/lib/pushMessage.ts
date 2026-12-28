@@ -5,9 +5,13 @@
  */
 export type PushView = { title: string; body: string; url: string; tag: string };
 
-/** Only in-app group screens or the inbox are opened from a push. */
+const PEOPLE_URL = /^\/people\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Only in-app group screens, exact /people/<uuid> links, or the inbox are opened from a push. */
 export function safePushUrl(url: unknown): string {
-  return typeof url === 'string' && /^\/groups\/[A-Za-z0-9/?=&_-]*$/.test(url) ? url : '/inbox';
+  if (typeof url !== 'string') return '/inbox';
+  if (/^\/groups\/[A-Za-z0-9/?=&_-]*$/.test(url) || PEOPLE_URL.test(url)) return url;
+  return '/inbox';
 }
 
 export function readPush(raw: unknown): PushView {

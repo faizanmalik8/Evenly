@@ -37,6 +37,7 @@ const ExpenseDetailPage = lazyScreen(
 );
 const EditExpensePage = lazyScreen(() => import('@/features/expenses/components/EditExpensePage'));
 const PayPage = lazyScreen(() => import('@/features/payments/components/PayPage'));
+const PersonPage = lazyScreen(() => import('@/features/payments/components/PersonPage'));
 const ProfilePage = lazyScreen(() => import('@/features/profile/components/ProfilePage'));
 const AccountSettingsPage = lazyScreen(
   () => import('@/features/profile/components/AccountSettingsPage'),
@@ -112,6 +113,7 @@ const appRoutes: RouteObject[] = envResult.ok
               { path: '/groups/:id/expenses/:expenseId', element: <ExpenseDetailPage /> },
               { path: '/groups/:id/expenses/:expenseId/edit', element: <EditExpensePage /> },
               { path: '/groups/:id/pay/:userId', element: <PayPage /> },
+              { path: '/people/:userId', element: <PersonPage /> },
               // /join/:code is what the group QR link opens
               { path: '/join', element: <JoinGroupPage /> },
               { path: '/join/:code', element: <JoinGroupPage /> },

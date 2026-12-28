@@ -1,15 +1,19 @@
 import type { IconName } from '@/components/ui/Icon';
 import type { AppNotification, NotificationType } from './types';
 
+const PEOPLE_URL = /^\/people\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * The screen a notification opens. Only links inside this app's group screens are followed,
- * so a stored url can never send the user somewhere else. Falls back to the group, then Home.
+ * The screen a notification opens. Only links inside this app's group screens or exact
+ * /people/<uuid> screens are followed, so a stored url can never send the user somewhere else.
+ * Falls back to the group, then Home.
  */
 export function notificationLink(n: Pick<AppNotification, 'data'>): string {
   const { url, group_id } = n.data ?? {};
   if (
     typeof url === 'string' &&
-    /^\/groups\/[0-9a-f-]{36}(\/[A-Za-z0-9/_-]*)?(\?[A-Za-z0-9=&_-]*)?$/.test(url)
+    (/^\/groups\/[0-9a-f-]{36}(\/[A-Za-z0-9/_-]*)?(\?[A-Za-z0-9=&_-]*)?$/.test(url) ||
+      PEOPLE_URL.test(url))
   ) {
     return url;
   }
@@ -47,6 +51,10 @@ const looks: Record<NotificationType, Look> = {
   payment_confirmed: { icon: 'check', tone: 'owed' },
   payment_rejected: { icon: 'close', tone: 'rejected' },
   balance_overdue: { icon: 'info', tone: 'accent' },
+  settlement_sent: { icon: 'wallet', tone: 'primary' },
+  settlement_confirmed: { icon: 'check', tone: 'owed' },
+  settlement_rejected: { icon: 'close', tone: 'rejected' },
+  settlement_outdated: { icon: 'info', tone: 'accent' },
 };
 
 /** Icon for a row; unknown types (added later) get a neutral look. */

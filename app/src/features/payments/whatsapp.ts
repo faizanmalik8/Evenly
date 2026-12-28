@@ -45,3 +45,30 @@ export function billMessage(o: {
   lines.push('', 'After paying, tap "I paid" in Evenly.');
   return lines.join('\n');
 }
+
+/** Person Total view: remind someone who owes me across one or more groups. */
+export function totalReminderMessage(o: {
+  toName: string;
+  finalAmount: number;
+  subtracted: number;
+  lines: { groupName: string; direction: 'owe' | 'owed'; amount: number }[];
+  account: Account | null;
+}): string {
+  const lines = [
+    `Hi ${o.toName}, a reminder from Evenly: in total, you owe me ${formatRs(o.finalAmount)}.`,
+  ];
+  if (o.lines.length > 0) {
+    lines.push('', 'Breakdown:');
+    for (const l of o.lines) {
+      lines.push(
+        l.direction === 'owed'
+          ? `• ${l.groupName}: you owe me ${formatRs(l.amount)}`
+          : `• ${l.groupName}: I owe you ${formatRs(l.amount)}`,
+      );
+    }
+    if (o.subtracted > 0) lines.push(`Subtracted: ${formatRs(o.subtracted)}`);
+  }
+  if (o.account) lines.push('', `You can pay to: ${accountLine(o.account)}`);
+  lines.push('', 'After paying, tap "I paid" in Evenly so I can confirm. Thanks!');
+  return lines.join('\n');
+}

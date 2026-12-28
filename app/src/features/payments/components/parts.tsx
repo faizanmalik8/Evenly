@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Avatar } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { copyText } from '@/lib/share';
-import type { PaymentStatus } from '../types';
+import type { PaymentStatus, SettlementStatus } from '../types';
 
 const PAYMENT_LOOK: Record<PaymentStatus, { word: string; className: string }> = {
   pending: { word: 'Waiting', className: 'bg-waiting-bg text-waiting' },
@@ -11,9 +11,32 @@ const PAYMENT_LOOK: Record<PaymentStatus, { word: string; className: string }> =
   cancelled: { word: 'Cancelled', className: 'bg-track text-muted' },
 };
 
+const SETTLEMENT_LOOK: Record<SettlementStatus, { word: string; className: string }> = {
+  pending: { word: 'Waiting', className: 'bg-waiting-bg text-waiting' },
+  confirmed: { word: 'Confirmed', className: 'bg-confirmed-bg text-confirmed' },
+  rejected: { word: 'Rejected', className: 'bg-rejected-bg text-rejected' },
+  cancelled: { word: 'Cancelled', className: 'bg-track text-muted' },
+  outdated: { word: 'Outdated', className: 'bg-pending-bg text-pending' },
+};
+
 /** A payment's status as a word on a tinted pill (never colour alone). */
 export function PaymentChip({ status }: { status: PaymentStatus }) {
   const look = PAYMENT_LOOK[status];
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center rounded-full px-3 py-1 text-label font-semibold whitespace-nowrap',
+        look.className,
+      )}
+    >
+      {look.word}
+    </span>
+  );
+}
+
+/** A total settlement's status as a word on a tinted pill (never colour alone). */
+export function SettlementChip({ status }: { status: SettlementStatus }) {
+  const look = SETTLEMENT_LOOK[status];
   return (
     <span
       className={cn(

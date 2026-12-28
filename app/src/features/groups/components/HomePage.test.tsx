@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PairBalance, Payment, Settlement } from '@/features/payments/types';
 import type { Group, GroupMember } from '../types';
 import HomePage from './HomePage';
 
@@ -29,12 +30,21 @@ const group = (id: string, name: string, hidden: boolean, status: Group['status'
   };
 };
 
+let pairs: PairBalance[] = [];
+let waiting: Payment[] = [];
+let settlements: Settlement[] = [];
+let myGroups: Group[] = [];
+
 vi.mock('@/features/profile/hooks', () => ({
   useUserId: () => 'me',
   useMyProfile: () => ok({ full_name: 'Ali Khan' }),
 }));
 vi.mock('@/features/payments/hooks', () => ({
-  useMyOverview: () => ({ balances: ok([]), waiting: ok([]) }),
+  useMyOverview: () => ({
+    balances: ok(pairs),
+    waiting: ok(waiting),
+    settlements: ok(settlements),
+  }),
 }));
 const prefetched: string[] = [];
 vi.mock('@/app/prefetch', () => ({
@@ -42,14 +52,21 @@ vi.mock('@/app/prefetch', () => ({
 }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }));
 vi.mock('../hooks', () => ({
-  useMyGroups: () =>
-    ok([
-      group('g1', 'Office lunch', false, 'active'),
-      group('g2', 'Murree Trip', true, 'archived'),
-    ]),
+  useMyGroups: () => ok(myGroups),
 }));
 
-describe('Home: hidden groups', () => {
+describe('Home: hidden groups and Total view', () => {
+  beforeEach(() => {
+    prefetched.length = 0;
+    pairs = [];
+    waiting = [];
+    settlements = [];
+    myGroups = [
+      group('g1', 'Office lunch', false, 'active'),
+      group('g2', 'Murree Trip', true, 'archived'),
+    ];
+  });
+
   it('leaves out groups I hid, and shows them on request', async () => {
     render(
       <MemoryRouter>
@@ -64,5 +81,74 @@ describe('Home: hidden groups', () => {
     expect(screen.queryByText('Murree Trip')).not.toBeInTheDocument();
     // the visible group's bills and balances are loaded ahead; the hidden one is not
     expect([...new Set(prefetched)]).toEqual(['g1']);
+  });
+
+  it('shows per-person totals, updates summary cards, and marks group card Waiting for pending settlement', () => {
+    myGroups = [group('g1', 'Dinner', false, 'active'), group('g2', 'Murree', false, 'active')];
+    // me < sara: -500 means sara owes me 500 in g1; +200 means me owes sara 200 in g2 -> net sara owes me 300
+    pairs = [
+      { group_id: 'g1', user_a: 'me', user_b: 'sara', a_owes_b: -500 },
+      { group_id: 'g2', user_a: 'me', user_b: 'sara', a_owes_b: 200 },
+    ];
+    settlements = [
+      {
+        id: 's1',
+        payer_id: 'sara',
+        receiver_id: 'me',
+        payer_name: 'Sara',
+        receiver_name: 'Ali Khan',
+        amount: 300,
+        from_method: null,
+        to_method: null,
+        note: null,
+        status: 'pending',
+        reject_reason: null,
+        created_at: '2026-12-28T10:00:00Z',
+        responded_at: null,
+        lines: [
+          {
+            group_id: 'g1',
+            group_name: 'Dinner',
+            debtor_id: 'sara',
+            creditor_id: 'me',
+            amount: 500,
+          },
+          {
+            group_id: 'g2',
+            group_name: 'Murree',
+            debtor_id: 'me',
+            creditor_id: 'sara',
+            amount: 200,
+          },
+        ],
+      },
+    ];
+
+    render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+    );
+
+    // Summary cards use per-person net totals: You owe Rs 0, You are owed Rs 300
+    expect(screen.getByText('Rs 0')).toBeInTheDocument();
+    expect(screen.getByText('Rs 300')).toBeInTheDocument();
+
+    // Waiting confirmation banner links to /people/sara
+    expect(
+      screen.getByRole('link', { name: '1 payment is waiting for you to confirm' }),
+    ).toHaveAttribute('href', '/people/sara');
+
+    // Total with each person lists Sara with Waiting
+    const peopleSection = screen.getByRole('region', { name: 'Total with each person' });
+    expect(within(peopleSection).getByRole('link', { name: /Sara/ })).toHaveAttribute(
+      'href',
+      '/people/sara',
+    );
+    expect(within(peopleSection).getByText('Waiting')).toBeInTheDocument();
+
+    // Both group cards show Waiting because the pending settlement includes them
+    const groupsSection = screen.getByRole('region', { name: 'Your groups' });
+    expect(within(groupsSection).getAllByText('Waiting')).toHaveLength(2);
   });
 });
