@@ -191,40 +191,38 @@ export function ExpenseWizard({
     nextParticipants: string[];
     names: string[];
   } | null>(null);
-  const [pendingRedirect, setPendingRedirect] = useState<{ to: string; state?: unknown } | null>(
-    null,
-  );
 
   // Track whether the user came from Main in this mount (refreshing directly on review resets to main).
-  const visitedMainRef = useRef(false);
+  const [visitedMain, setVisitedMain] = useState(
+    () => (location.state as WizardNavState)?.wizardStep !== 'review',
+  );
+  const pendingRedirectRef = useRef<{ to: string; state?: unknown } | null>(null);
   const allowLeaveRef = useRef(false);
   const savingGuardRef = useRef(false);
 
   const navState = location.state as WizardNavState;
   const rawStep = navState?.wizardStep === 'review' ? 'review' : 'main';
-  const isReview = rawStep === 'review' && visitedMainRef.current;
+  const isReview = rawStep === 'review' && visitedMain;
   const activeSheet = !isReview ? (navState?.wizardSheet ?? null) : null;
 
   // Redirect back to main if the page was refreshed directly on the review history entry.
   useEffect(() => {
-    if (rawStep === 'main') {
-      visitedMainRef.current = true;
-    } else if (!visitedMainRef.current) {
+    if (rawStep === 'review' && !visitedMain) {
       void navigate(location.pathname, { replace: true, state: null });
     }
-  }, [rawStep, location.pathname, navigate]);
+  }, [rawStep, visitedMain, location.pathname, navigate]);
 
-  // Complete post-save navigation: pop Review first (if on Review), then replace Main so Back never reopens the form.
+  // Complete post-save navigation: after popping Review/sheet, replace Main so Back never reopens the form.
   useEffect(() => {
-    if (!pendingRedirect) return;
+    const target = pendingRedirectRef.current;
+    if (!target) return;
     if (navState?.wizardStep === 'review' || navState?.wizardSheet) {
       void navigate(-1);
     } else {
-      const target = pendingRedirect;
-      setPendingRedirect(null);
+      pendingRedirectRef.current = null;
       void navigate(target.to, { replace: true, state: target.state });
     }
-  }, [pendingRedirect, navState?.wizardStep, navState?.wizardSheet, navigate]);
+  }, [navState?.wizardStep, navState?.wizardSheet, navigate]);
 
   // Reset double-tap guard whenever the save mutation stops running.
   useEffect(() => {
@@ -345,7 +343,7 @@ export function ExpenseWizard({
       return;
     }
     setShowErrors(false);
-    visitedMainRef.current = true;
+    setVisitedMain(true);
     void navigate(location.pathname, { state: { wizardStep: 'review' } });
   }
 
@@ -354,7 +352,12 @@ export function ExpenseWizard({
     savingGuardRef.current = true;
     onSave(draft, (to, state) => {
       allowLeaveRef.current = true;
-      setPendingRedirect({ to, state });
+      if (navState?.wizardStep === 'review' || navState?.wizardSheet) {
+        pendingRedirectRef.current = { to, state };
+        void navigate(-1);
+      } else {
+        void navigate(to, { replace: true, state });
+      }
     });
   }
 
@@ -517,15 +520,15 @@ type MainScreenProps = {
   me: string;
   showLegacyExtras: boolean;
   update: (change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void;
-  totalRef: React.RefObject<HTMLInputElement | null>;
-  titleRef: React.RefObject<HTMLInputElement | null>;
-  categoryRef: React.RefObject<HTMLDivElement | null>;
-  payersRef: React.RefObject<HTMLButtonElement | null>;
-  participantsRef: React.RefObject<HTMLDivElement | null>;
-  extrasRef: React.RefObject<HTMLDivElement | null>;
-  splitRef: React.RefObject<HTMLDivElement | null>;
-  dateRef: React.RefObject<HTMLInputElement | null>;
-  moreFacesRef: React.RefObject<HTMLButtonElement | null>;
+  totalRef: React.RefObject<HTMLInputElement>;
+  titleRef: React.RefObject<HTMLInputElement>;
+  categoryRef: React.RefObject<HTMLDivElement>;
+  payersRef: React.RefObject<HTMLButtonElement>;
+  participantsRef: React.RefObject<HTMLDivElement>;
+  extrasRef: React.RefObject<HTMLDivElement>;
+  splitRef: React.RefObject<HTMLDivElement>;
+  dateRef: React.RefObject<HTMLInputElement>;
+  moreFacesRef: React.RefObject<HTMLButtonElement>;
   onOpenAddCategory: () => void;
   onOpenPaidBy: () => void;
   onToggleParticipant: (userId: string) => void;
@@ -1043,7 +1046,7 @@ function ReviewScreen({
   draft: Draft;
   members: readonly WizardMember[];
   me: string;
-  headingRef: React.RefObject<HTMLHeadingElement | null>;
+  headingRef: React.RefObject<HTMLHeadingElement>;
 }) {
   const categories = useMyCategories(me);
   const category = categories.data?.find((c) => c.id === draft.categoryId);

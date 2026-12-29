@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Avatar, Button, Icon, Input, Sheet } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { formatRs, parseRupees } from '@/lib/money';
@@ -33,7 +33,12 @@ type PaidBySheetProps = {
  * - More than 8 members: shows a search box without losing selections.
  * - X, Escape, backdrop tap, or phone Back calls onClose and cancels all changes.
  */
-export function PaidBySheet({
+export function PaidBySheet(props: PaidBySheetProps) {
+  if (!props.open) return null;
+  return <PaidBySheetContent {...props} />;
+}
+
+function PaidBySheetContent({
   open,
   onClose,
   onApply,
@@ -43,17 +48,9 @@ export function PaidBySheet({
   members,
   me,
 }: PaidBySheetProps) {
-  const [working, setWorking] = useState<Draft['payers']>(payers);
-  const [several, setSeveral] = useState(payers.length > 1);
+  const [working, setWorking] = useState<Draft['payers']>(() => payers.map((p) => ({ ...p })));
+  const [several, setSeveral] = useState(() => payers.length > 1);
   const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    if (open) {
-      setWorking(payers.map((p) => ({ ...p })));
-      setSeveral(payers.length > 1);
-      setQuery('');
-    }
-  }, [open, payers]);
 
   const showSearch = members.length > 8;
   const filtered = useMemo(() => {

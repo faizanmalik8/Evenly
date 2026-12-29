@@ -58,12 +58,13 @@ export default function GroupPage() {
   const tabParam = params.get('tab');
   const tab = tabParam === 'members' || tabParam === 'balances' ? tabParam : 'expenses';
   const me = useUserId();
-  const [billAdded, setBillAdded] = useState(false);
+  const [billAdded, setBillAdded] = useState(() =>
+    Boolean((location.state as { billAdded?: boolean } | null)?.billAdded),
+  );
 
   useEffect(() => {
     const st = location.state as { billAdded?: boolean } | null;
     if (!st?.billAdded) return;
-    setBillAdded(true);
     // Clear from navigation state so refreshing or returning never shows it again.
     void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   }, [location.state, location.pathname, location.search, navigate]);

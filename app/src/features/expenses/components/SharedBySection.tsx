@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Avatar, Button, Icon, Input, Sheet } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { sharedBySummary, type Draft } from '../draft';
@@ -17,7 +17,7 @@ type SharedBySectionProps = {
   onSelectAll: () => void;
   onClearAll: () => void;
   onOpenMore: () => void;
-  moreButtonRef?: React.RefObject<HTMLButtonElement | null>;
+  moreButtonRef?: React.RefObject<HTMLButtonElement>;
 };
 
 /**
@@ -155,7 +155,12 @@ type SharedBySheetProps = {
  * Full-list sheet when a group has > 10 members: search, Select all, Clear all, Done.
  * X, Escape, backdrop tap, or phone Back cancels all changes.
  */
-export function SharedBySheet({
+export function SharedBySheet(props: SharedBySheetProps) {
+  if (!props.open) return null;
+  return <SharedBySheetContent {...props} />;
+}
+
+function SharedBySheetContent({
   open,
   onClose,
   onApply,
@@ -163,15 +168,8 @@ export function SharedBySheet({
   members,
   me,
 }: SharedBySheetProps) {
-  const [working, setWorking] = useState<string[]>([...participants]);
+  const [working, setWorking] = useState<string[]>(() => [...participants]);
   const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    if (open) {
-      setWorking([...participants]);
-      setQuery('');
-    }
-  }, [open, participants]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
