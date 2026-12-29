@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Button,
   Card,
   ChoiceChips,
   FormMessage,
+  Icon,
   IconButton,
   Input,
   QueryBoundary,
+  Sheet,
 } from '@/components/ui';
 import { GroupNotFound } from '@/features/groups/components/GroupReadyPage';
 import { useGroup } from '@/features/groups/hooks';
@@ -22,43 +24,37 @@ import { computeSplit, formatExact, type SplitMode } from '@/lib/split';
 import { useGoBack } from '@/lib/useGoBack';
 import {
   extrasOf,
+  firstErrorField,
+  hasSavedExtras,
+  isDraftDirty,
+  memberHasSpecificData,
   newDraft,
+  paidByLabel,
   payerAmounts,
-  STEPS,
-  stepProblem,
   subtotalOf,
   todayLocal,
   toNewExpense,
   toSplitInput,
   totalOf,
+  validateDraft,
   type Draft,
+  type DraftErrors,
+  type DraftField,
   type DraftItem,
 } from '../draft';
 import { useCreateExpense, useMyCategories } from '../hooks';
 import { AddCategorySheet } from './AddCategorySheet';
-import { CategoryIcon, InfoNote, ListCard, PersonCheckRow, SmallAmountInput } from './parts';
+import { PaidBySheet, type WizardMember } from './PaidBySheet';
+import { CategoryIcon, InfoNote, ListCard, SmallAmountInput } from './parts';
+import { SharedBySection, SharedBySheet } from './SharedBySection';
 
-type Member = { id: string; name: string };
-type StepProps = {
-  draft: Draft;
-  update: (change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void;
-  members: Member[];
-  me: string;
-};
+type WizardNavState = {
+  wizardStep?: 'review';
+  wizardSheet?: 'paidBy' | 'sharedBy';
+} | null;
 
-const NEXT_LABEL = [
-  'Next: Who paid',
-  'Next: Who shared',
-  'Next: Extras',
-  'Next: Split mode',
-  'Next: Review',
-  'Save expense',
-];
+type FinishSave = (to: string, state?: unknown) => void;
 
-/**
- * Figma "Add expense" 1-6. Extras come before Split mode (Figma has them the other way round)
- * so the by-item and custom screens know exactly what the items must add up to.
- */
 export default function AddExpensePage() {
   const { id: groupId = '' } = useParams();
   const group = useGroup(groupId);
@@ -76,7 +72,6 @@ export default function AddExpensePage() {
 }
 
 function AddWizard({ group, me }: { group: Group; me: string }) {
-  const navigate = useNavigate();
   const create = useCreateExpense(group.id);
   return (
     <ExpenseWizard
@@ -87,9 +82,9 @@ function AddWizard({ group, me }: { group: Group; me: string }) {
       saving={create.isPending}
       saveError={create.isError ? create.error : null}
       onDraftChange={create.reset}
-      onSave={(draft) =>
+      onSave={(draft, finish) =>
         create.mutate(toNewExpense(draft, group.id), {
-          onSuccess: () => void navigate(`/groups/${group.id}`, { replace: true }),
+          onSuccess: () => finish(`/groups/${group.id}`, { billAdded: true }),
         })
       }
     />
@@ -101,21 +96,36 @@ type WizardProps = {
   me: string;
   /** Start from an existing bill (editing). */
   initial?: Draft;
+  isEditing?: boolean;
   saveLabel: string;
   cancelLabel: string;
   saving: boolean;
   saveError: unknown;
-  onSave: (draft: Draft) => void;
+  onSave: (draft: Draft, finish: FinishSave) => void;
   onDraftChange: () => void;
-  /** Shown above the Save button on the review step. */
+  /** Shown above the Save button on the review screen. */
   saveNote?: ReactNode;
 };
 
-/** The six Add expense steps, also used to edit a bill. */
+let itemCounter = 0;
+const newItem = (preset?: Partial<DraftItem>): DraftItem => ({
+  key: `item-${++itemCounter}`,
+  name: '',
+  price: '',
+  everyone: true,
+  sharers: [],
+  ...preset,
+});
+
+/**
+ * Two-screen Add / Edit expense wizard: Main and Review.
+ * Uses React Router location.state for Review and bottom sheets, plus useBlocker for discard.
+ */
 export function ExpenseWizard({
   group,
   me,
   initial,
+  isEditing = false,
   saveLabel,
   cancelLabel,
   saving,
@@ -124,388 +134,405 @@ export function ExpenseWizard({
   onDraftChange,
   saveNote,
 }: WizardProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const goBack = useGoBack(`/groups/${group.id}`);
   const { format } = useDisplayName();
-  const members = useMemo<Member[]>(
-    () =>
-      group.members.map((m) => {
-        const real = m.profile?.full_name ?? 'Member';
-        return {
-          id: m.user_id,
-          name: m.user_id === me ? real : format(m.user_id, real).main,
-        };
-      }),
-    [group.members, me, format],
-  );
-  const [draft, setDraft] = useState(
+
+  // Include active members plus any former member still on an edited bill ("Left the group").
+  const members = useMemo<WizardMember[]>(() => {
+    const active: WizardMember[] = group.members.map((m) => {
+      const real = m.profile?.full_name ?? 'Member';
+      return {
+        id: m.user_id,
+        name: m.user_id === me ? real : format(m.user_id, real).main,
+        realName: real,
+      };
+    });
+    if (!initial) return active;
+    const seen = new Set(active.map((m) => m.id));
+    const referenced = new Set<string>([
+      ...initial.participants,
+      ...initial.payers.map((p) => p.userId),
+      ...Object.keys(initial.custom),
+      ...initial.items.flatMap((i) => i.sharers),
+    ]);
+    const extra: WizardMember[] = [];
+    for (const uid of referenced) {
+      if (seen.has(uid)) continue;
+      seen.add(uid);
+      const former = group.everyone.find((m) => m.user_id === uid);
+      const real = former?.profile?.full_name ?? 'Former member';
+      extra.push({
+        id: uid,
+        name: uid === me ? real : format(uid, real).main,
+        realName: real,
+        left: true,
+      });
+    }
+    return [...active, ...extra];
+  }, [group.members, group.everyone, initial, me, format]);
+
+  const initialDraft = useMemo(
     () =>
       initial ??
       newDraft(
         me,
         members.map((m) => m.id),
       ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
   );
-  const [index, setIndex] = useState(0);
-  const [showProblem, setShowProblem] = useState(false);
-  const topRef = useRef<HTMLHeadingElement>(null);
 
-  const step = STEPS[index] ?? 'details';
-  const problem = stepProblem(step, draft);
-  const update: StepProps['update'] = (change) => {
-    setDraft((d) => ({ ...d, ...(typeof change === 'function' ? change(d) : change) }));
-    onDraftChange();
-  };
+  const [draft, setDraft] = useState<Draft>(() => initialDraft);
+  const [showErrors, setShowErrors] = useState(false);
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [pendingRemoval, setPendingRemoval] = useState<{
+    nextParticipants: string[];
+    names: string[];
+  } | null>(null);
+  const [pendingRedirect, setPendingRedirect] = useState<{ to: string; state?: unknown } | null>(
+    null,
+  );
+
+  // Track whether the user came from Main in this mount (refreshing directly on review resets to main).
+  const visitedMainRef = useRef(false);
+  const allowLeaveRef = useRef(false);
+  const savingGuardRef = useRef(false);
+
+  const navState = location.state as WizardNavState;
+  const rawStep = navState?.wizardStep === 'review' ? 'review' : 'main';
+  const isReview = rawStep === 'review' && visitedMainRef.current;
+  const activeSheet = !isReview ? (navState?.wizardSheet ?? null) : null;
+
+  // Redirect back to main if the page was refreshed directly on the review history entry.
+  useEffect(() => {
+    if (rawStep === 'main') {
+      visitedMainRef.current = true;
+    } else if (!visitedMainRef.current) {
+      void navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [rawStep, location.pathname, navigate]);
+
+  // Complete post-save navigation: pop Review first (if on Review), then replace Main so Back never reopens the form.
+  useEffect(() => {
+    if (!pendingRedirect) return;
+    if (navState?.wizardStep === 'review' || navState?.wizardSheet) {
+      void navigate(-1);
+    } else {
+      const target = pendingRedirect;
+      setPendingRedirect(null);
+      void navigate(target.to, { replace: true, state: target.state });
+    }
+  }, [pendingRedirect, navState?.wizardStep, navState?.wizardSheet, navigate]);
+
+  // Reset double-tap guard whenever the save mutation stops running.
+  useEffect(() => {
+    if (!saving) savingGuardRef.current = false;
+  }, [saving]);
+
+  // Field refs for scrolling & focusing the first invalid field, and focusing Total on open.
+  const totalRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const categoryRef = useRef<HTMLDivElement>(null);
+  const payersRef = useRef<HTMLButtonElement>(null);
+  const participantsRef = useRef<HTMLDivElement>(null);
+  const extrasRef = useRef<HTMLDivElement>(null);
+  const splitRef = useRef<HTMLDivElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const moreFacesRef = useRef<HTMLButtonElement>(null);
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    window.scrollTo({ top: 0 });
-    topRef.current?.focus();
-  }, [index]);
+    if (!isReview) {
+      totalRef.current?.focus();
+    }
+    // Only focus Total on initial mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  function next() {
-    if (problem) {
-      setShowProblem(true);
+  useEffect(() => {
+    if (isReview) {
+      window.scrollTo?.({ top: 0 });
+      reviewHeadingRef.current?.focus();
+    }
+  }, [isReview]);
+
+  const dirty = useMemo(() => isDraftDirty(draft, initialDraft), [draft, initialDraft]);
+  const showLegacyExtras = useMemo(() => hasSavedExtras(initialDraft), [initialDraft]);
+
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (allowLeaveRef.current) return false;
+    if (currentLocation.pathname === nextLocation.pathname) return false;
+    return dirty;
+  });
+
+  const errors: DraftErrors = showErrors ? validateDraft(draft) : {};
+
+  function update(change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) {
+    setDraft((d) => ({ ...d, ...(typeof change === 'function' ? change(d) : change) }));
+    onDraftChange();
+  }
+
+  function applyParticipants(nextParticipants: string[]) {
+    update((d) => {
+      const items = d.items.map((i) => ({
+        ...i,
+        sharers: i.sharers.filter((u) => nextParticipants.includes(u)),
+      }));
+      const custom = Object.fromEntries(
+        Object.entries(d.custom).filter(([u]) => nextParticipants.includes(u)),
+      );
+      return { participants: nextParticipants, items, custom };
+    });
+  }
+
+  function requestParticipantsChange(nextParticipants: string[]) {
+    const removedIds = draft.participants.filter((u) => !nextParticipants.includes(u));
+    const affected = removedIds.filter((u) => memberHasSpecificData(draft, u));
+    if (affected.length > 0) {
+      const names = affected.map((id) => members.find((m) => m.id === id)?.name ?? 'Member');
+      setPendingRemoval({ nextParticipants, names });
       return;
     }
-    setShowProblem(false);
-    if (step === 'review') {
-      onSave(draft);
-    } else {
-      setIndex(index + 1);
+    applyParticipants(nextParticipants);
+  }
+
+  function toggleParticipant(userId: string) {
+    const on = draft.participants.includes(userId);
+    const next = members
+      .map((m) => m.id)
+      .filter((u) => (u === userId ? !on : draft.participants.includes(u)));
+    requestParticipantsChange(next);
+  }
+
+  function openSheet(kind: 'paidBy' | 'sharedBy') {
+    void navigate(location.pathname, { state: { wizardSheet: kind } });
+  }
+
+  function closeSheet() {
+    if (navState?.wizardSheet) {
+      void navigate(-1);
     }
   }
 
-  function back() {
-    setShowProblem(false);
-    if (index === 0) goBack();
-    else setIndex(index - 1);
+  function focusField(field: DraftField) {
+    const map: Record<DraftField, HTMLElement | null> = {
+      total: totalRef.current,
+      title: titleRef.current,
+      category: categoryRef.current,
+      payers: payersRef.current,
+      participants: participantsRef.current,
+      extras: extrasRef.current,
+      split: splitRef.current,
+      date: dateRef.current,
+    };
+    const el = map[field];
+    if (!el) return;
+    el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    const focusable = el.matches('input, button, select, textarea')
+      ? el
+      : el.querySelector<HTMLElement>('input, button, [tabindex]');
+    (focusable ?? el).focus();
   }
 
-  const props: StepProps = { draft, update, members, me };
+  function handleReview() {
+    const allErrors = validateDraft(draft);
+    const first = firstErrorField(allErrors);
+    if (first) {
+      setShowErrors(true);
+      focusField(first);
+      return;
+    }
+    setShowErrors(false);
+    visitedMainRef.current = true;
+    void navigate(location.pathname, { state: { wizardStep: 'review' } });
+  }
+
+  function handleSave() {
+    if (saving || savingGuardRef.current) return;
+    savingGuardRef.current = true;
+    onSave(draft, (to, state) => {
+      allowLeaveRef.current = true;
+      setPendingRedirect({ to, state });
+    });
+  }
+
+  function handleHeaderBack() {
+    if (isReview) {
+      void navigate(-1);
+      return;
+    }
+    goBack();
+  }
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="px-4 pt-4">
-        <div className="relative flex items-center justify-center">
-          <IconButton
-            icon={index === 0 ? 'close' : 'arrowBack'}
-            label={index === 0 ? cancelLabel : 'Previous step'}
-            onClick={back}
-            className="absolute left-0"
-          />
-          <p className="text-small font-medium text-muted">
-            Step {index + 1} of {STEPS.length}
-          </p>
-        </div>
-        <div
-          className="mt-4 h-1.5 rounded-full bg-track"
-          role="progressbar"
-          aria-label="Add expense progress"
-          aria-valuemin={1}
-          aria-valuemax={STEPS.length}
-          aria-valuenow={index + 1}
-        >
-          <div
-            className="h-full rounded-full bg-primary transition-[width]"
-            style={{ width: `${((index + 1) / STEPS.length) * 100}%` }}
-          />
-        </div>
+      <header className="flex items-center gap-3 px-4 pt-4">
+        <IconButton
+          icon={isReview ? 'arrowBack' : 'close'}
+          label={isReview ? 'Back to edit' : cancelLabel}
+          onClick={handleHeaderBack}
+        />
+        <h1 className="text-title font-bold text-ink">
+          {isReview ? 'Review bill' : isEditing ? 'Edit expense' : 'Add expense'}
+        </h1>
       </header>
 
-      <main className="flex flex-1 flex-col gap-4 px-4 pt-5 pb-4">
-        {step === 'details' && <DetailsStep {...props} headingRef={topRef} />}
-        {step === 'paid' && <PaidStep {...props} headingRef={topRef} />}
-        {step === 'shared' && <SharedStep {...props} headingRef={topRef} />}
-        {step === 'extras' && <ExtrasStep {...props} headingRef={topRef} />}
-        {step === 'split' && <SplitStep {...props} headingRef={topRef} />}
-        {step === 'review' && <ReviewStep {...props} headingRef={topRef} />}
+      <main className="flex flex-1 flex-col gap-5 px-4 pt-4 pb-6">
+        {isReview ? (
+          <ReviewScreen draft={draft} members={members} me={me} headingRef={reviewHeadingRef} />
+        ) : (
+          <MainScreen
+            draft={draft}
+            errors={errors}
+            members={members}
+            me={me}
+            showLegacyExtras={showLegacyExtras}
+            update={update}
+            totalRef={totalRef}
+            titleRef={titleRef}
+            categoryRef={categoryRef}
+            payersRef={payersRef}
+            participantsRef={participantsRef}
+            extrasRef={extrasRef}
+            splitRef={splitRef}
+            dateRef={dateRef}
+            moreFacesRef={moreFacesRef}
+            onOpenAddCategory={() => setAddingCategory(true)}
+            onOpenPaidBy={() => openSheet('paidBy')}
+            onToggleParticipant={toggleParticipant}
+            onSelectAll={() => applyParticipants(members.map((m) => m.id))}
+            onClearAll={() => requestParticipantsChange([])}
+            onOpenMoreShared={() => openSheet('sharedBy')}
+          />
+        )}
       </main>
 
-      <footer className="sticky bottom-0 flex flex-col gap-3 bg-bg px-4 pt-2 pb-[max(24px,env(safe-area-inset-bottom))]">
-        {showProblem && problem && <FormMessage>{problem}</FormMessage>}
-        {step === 'review' && saveNote}
+      <footer className="sticky bottom-0 flex flex-col gap-3 border-t border-line bg-bg px-4 pt-3 pb-[max(20px,env(safe-area-inset-bottom))]">
+        {isReview && saveNote}
         {saveError != null && <FormMessage>{describeError(saveError)}</FormMessage>}
-        <Button fullWidth onClick={next} loading={saving}>
-          {step === 'review' ? saveLabel : NEXT_LABEL[index]}
-        </Button>
-      </footer>
-    </div>
-  );
-}
-
-type HeadingProps = { headingRef: RefObject<HTMLHeadingElement> };
-
-function StepTitle({
-  headingRef,
-  title,
-  subtitle,
-  aside,
-}: HeadingProps & { title: string; subtitle?: string; aside?: ReactNode }) {
-  return (
-    <div className="flex items-end justify-between gap-3">
-      <div>
-        <h1 ref={headingRef} tabIndex={-1} className="text-display font-bold outline-none">
-          {title}
-        </h1>
-        {subtitle && <p className="mt-0.5 text-small text-muted">{subtitle}</p>}
-      </div>
-      {aside}
-    </div>
-  );
-}
-
-const nameOf = (members: Member[], id: string) =>
-  members.find((m) => m.id === id)?.name ?? 'Member';
-
-// ------------------------------------------------------------------ 1. details
-
-function DetailsStep({ draft, update, me, headingRef }: StepProps & HeadingProps) {
-  const categories = useMyCategories(me);
-  const [adding, setAdding] = useState(false);
-
-  return (
-    <>
-      <StepTitle headingRef={headingRef} title="Expense details" />
-      <Card className="flex flex-col items-center gap-1 py-5">
-        <label htmlFor="total" className="text-small text-muted">
-          Total amount
-        </label>
-        <div className="flex items-baseline justify-center gap-3">
-          <span aria-hidden="true" className="text-title font-semibold text-muted">
-            Rs
-          </span>
-          <input
-            id="total"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="0"
-            value={draft.total}
-            onChange={(e) => update({ total: e.target.value })}
-            className="w-48 bg-transparent text-[36px] leading-[44px] font-bold text-ink outline-none placeholder:text-line"
-          />
-        </div>
-        <p className="text-caption text-muted">
-          Whole rupees, including tax, service charge and tip
-        </p>
-      </Card>
-      <Input
-        label="Title"
-        placeholder="e.g. Dinner at Savour"
-        maxLength={80}
-        value={draft.title}
-        onChange={(e) => update({ title: e.target.value })}
-      />
-      <QueryBoundary
-        query={categories}
-        loadingLabel="Loading categories…"
-        errorTitle="Couldn't load categories"
-      >
-        {(list) => (
-          <div className="flex flex-col gap-2">
-            <ChoiceChips
-              label="Category"
-              options={list.map((c) => ({ value: c.id, label: c.name }))}
-              value={draft.categoryId ?? ''}
-              onChange={(categoryId) => update({ categoryId })}
-            />
-            <button
-              type="button"
-              onClick={() => setAdding(true)}
-              className="min-h-11 self-start rounded-full border border-dashed border-primary px-4 text-small font-medium text-primary"
-            >
-              + Add new
-            </button>
-          </div>
+        {isReview ? (
+          <Button fullWidth onClick={handleSave} loading={saving} disabled={saving}>
+            {saveLabel}
+          </Button>
+        ) : (
+          <Button fullWidth onClick={handleReview}>
+            Review bill
+          </Button>
         )}
-      </QueryBoundary>
-      <Input
-        label="Date"
-        type="date"
-        max={todayLocal()}
-        value={draft.date}
-        onChange={(e) => update({ date: e.target.value })}
-      />
+      </footer>
+
       <AddCategorySheet
-        open={adding}
+        open={addingCategory}
         me={me}
-        onClose={() => setAdding(false)}
+        onClose={() => setAddingCategory(false)}
         onAdded={(categoryId) => {
           update({ categoryId });
-          setAdding(false);
+          setAddingCategory(false);
         }}
       />
-    </>
-  );
-}
 
-// ----------------------------------------------------------------- 2. who paid
-
-function PaidStep({ draft, update, members, me, headingRef }: StepProps & HeadingProps) {
-  const total = totalOf(draft) ?? 0;
-  const amounts = payerAmounts(draft);
-  const assigned = amounts.reduce((s, p) => s + (p.amount ?? 0), 0);
-  const several = draft.payers.length > 1;
-
-  function toggle(id: string) {
-    update((d) => {
-      const has = d.payers.some((p) => p.userId === id);
-      if (has) return { payers: d.payers.filter((p) => p.userId !== id) };
-      // Going from one funder to two: the first keeps the whole bill until edited.
-      const first =
-        d.payers.length === 1 && d.payers[0] ? [{ ...d.payers[0], amount: d.total }] : d.payers;
-      return { payers: [...first, { userId: id, amount: '' }] };
-    });
-  }
-
-  return (
-    <>
-      <StepTitle
-        headingRef={headingRef}
-        title="Who paid?"
-        subtitle={`Total: ${formatRs(total)} • Select one or more payers`}
+      <PaidBySheet
+        open={activeSheet === 'paidBy'}
+        onClose={closeSheet}
+        onApply={(payers) => {
+          update({ payers });
+          closeSheet();
+        }}
+        payers={draft.payers}
+        totalText={draft.total}
+        totalAmount={totalOf(draft)}
+        members={members}
+        me={me}
       />
-      <ListCard>
-        {members.map((m) => {
-          const payer = draft.payers.find((p) => p.userId === m.id);
-          return (
-            <PersonCheckRow
-              key={m.id}
-              userId={m.id}
-              name={m.name}
-              isMe={m.id === me}
-              checked={!!payer}
-              onToggle={() => toggle(m.id)}
-            >
-              {payer && several ? (
-                <SmallAmountInput
-                  label={`Amount ${m.name} paid`}
-                  value={payer.amount}
-                  invalid={payer.amount !== '' && (parseRupees(payer.amount) ?? 0) <= 0}
-                  onChange={(e) =>
-                    update((d) => ({
-                      payers: d.payers.map((p) =>
-                        p.userId === m.id ? { ...p, amount: e.target.value } : p,
-                      ),
-                    }))
-                  }
-                />
-              ) : (
-                <span
-                  className={cn(
-                    'shrink-0 text-body',
-                    payer ? 'font-semibold text-ink' : 'text-muted',
-                  )}
-                >
-                  {formatRs(payer ? total : 0)}
-                </span>
-              )}
-            </PersonCheckRow>
-          );
-        })}
-      </ListCard>
-      {several && (
-        <p role="status" className="text-small text-muted">
-          {assigned === total
-            ? 'The amounts add up to the total.'
-            : assigned < total
-              ? `${formatRs(total - assigned)} still to assign.`
-              : `${formatRs(assigned - total)} more than the total.`}
-        </p>
-      )}
-    </>
-  );
-}
 
-// --------------------------------------------------------------- 3. who shared
+      <SharedBySheet
+        open={activeSheet === 'sharedBy'}
+        onClose={closeSheet}
+        onApply={(participants) => {
+          closeSheet();
+          requestParticipantsChange(participants);
+        }}
+        participants={draft.participants}
+        members={members}
+        me={me}
+      />
 
-function SharedStep({ draft, update, members, me, headingRef }: StepProps & HeadingProps) {
-  function toggle(id: string) {
-    update((d) => {
-      const on = d.participants.includes(id);
-      const participants = members
-        .map((m) => m.id)
-        .filter((u) => (u === id ? !on : d.participants.includes(u)));
-      // Someone taken off the bill is also taken off its items and custom amounts.
-      const items = d.items.map((i) => ({
-        ...i,
-        sharers: i.sharers.filter((u) => participants.includes(u)),
-      }));
-      const custom = Object.fromEntries(
-        Object.entries(d.custom).filter(([u]) => participants.includes(u)),
-      );
-      return { participants, items, custom };
-    });
-  }
-
-  return (
-    <>
-      <StepTitle
-        headingRef={headingRef}
-        title="Who shared?"
-        subtitle="Everyone is selected by default"
-        aside={
-          <span className="shrink-0 rounded-full bg-primary-tint px-2.5 py-1 text-caption font-semibold text-primary">
-            {draft.participants.length} selected
-          </span>
+      <Sheet
+        open={pendingRemoval !== null}
+        onClose={() => setPendingRemoval(null)}
+        title={
+          pendingRemoval && pendingRemoval.names.length === 1
+            ? `Remove ${pendingRemoval.names[0]}?`
+            : 'Remove selected people?'
         }
-      />
-      <ListCard>
-        {members.map((m) => (
-          <PersonCheckRow
-            key={m.id}
-            userId={m.id}
-            name={m.name}
-            isMe={m.id === me}
-            checked={draft.participants.includes(m.id)}
-            onToggle={() => toggle(m.id)}
-            checkboxSide="end"
-          />
-        ))}
-      </ListCard>
-      <p className="text-small text-muted">
-        Only current members can be added. People who join later don't share earlier bills.
-      </p>
-    </>
+        description="Their custom amount or item picks will be removed."
+      >
+        <Button
+          fullWidth
+          variant="danger"
+          onClick={() => {
+            if (pendingRemoval) applyParticipants(pendingRemoval.nextParticipants);
+            setPendingRemoval(null);
+          }}
+        >
+          Remove
+        </Button>
+        <Button fullWidth variant="secondary" onClick={() => setPendingRemoval(null)}>
+          Keep
+        </Button>
+      </Sheet>
+
+      <Sheet
+        open={blocker.state === 'blocked'}
+        onClose={() => blocker.reset?.()}
+        title={isEditing ? 'Discard your changes?' : 'Discard this bill?'}
+        description="Everything you entered will be lost."
+      >
+        <Button fullWidth variant="secondary" onClick={() => blocker.reset?.()}>
+          Keep editing
+        </Button>
+        <Button
+          fullWidth
+          variant="danger"
+          onClick={() => {
+            allowLeaveRef.current = true;
+            blocker.proceed?.();
+          }}
+        >
+          Discard
+        </Button>
+      </Sheet>
+    </div>
   );
 }
 
-// ------------------------------------------------------------------- 4. extras
+// ------------------------------------------------------------------ Main screen
 
-function ExtrasStep({ draft, update, headingRef }: StepProps & HeadingProps) {
-  const subtotal = subtotalOf(draft);
-  const field = (key: 'tax' | 'service' | 'tip', label: string) => (
-    <Input
-      label={label}
-      prefix="Rs"
-      inputMode="numeric"
-      autoComplete="off"
-      placeholder="0"
-      value={draft[key]}
-      onChange={(e) => update({ [key]: e.target.value })}
-    />
-  );
-  return (
-    <>
-      <StepTitle
-        headingRef={headingRef}
-        title="Extras"
-        subtitle="Add tax, service charge, or tip if included on the bill."
-      />
-      <Card className="flex flex-col gap-4">
-        {field('tax', 'Tax (GST)')}
-        {field('service', 'Service charge')}
-        {field('tip', 'Tip')}
-      </Card>
-      <InfoNote>Split equally among everyone who shared.</InfoNote>
-      {subtotal !== null && subtotal > 0 && (
-        <p className="text-small text-muted">
-          Bill before extras: <span className="font-semibold text-ink">{formatRs(subtotal)}</span>
-        </p>
-      )}
-    </>
-  );
-}
-
-// --------------------------------------------------------------- 5. split mode
+type MainScreenProps = {
+  draft: Draft;
+  errors: DraftErrors;
+  members: readonly WizardMember[];
+  me: string;
+  showLegacyExtras: boolean;
+  update: (change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void;
+  totalRef: React.RefObject<HTMLInputElement | null>;
+  titleRef: React.RefObject<HTMLInputElement | null>;
+  categoryRef: React.RefObject<HTMLDivElement | null>;
+  payersRef: React.RefObject<HTMLButtonElement | null>;
+  participantsRef: React.RefObject<HTMLDivElement | null>;
+  extrasRef: React.RefObject<HTMLDivElement | null>;
+  splitRef: React.RefObject<HTMLDivElement | null>;
+  dateRef: React.RefObject<HTMLInputElement | null>;
+  moreFacesRef: React.RefObject<HTMLButtonElement | null>;
+  onOpenAddCategory: () => void;
+  onOpenPaidBy: () => void;
+  onToggleParticipant: (userId: string) => void;
+  onSelectAll: () => void;
+  onClearAll: () => void;
+  onOpenMoreShared: () => void;
+};
 
 const MODES: { value: SplitMode; label: string }[] = [
   { value: 'equal', label: 'Equal' },
@@ -513,21 +540,33 @@ const MODES: { value: SplitMode; label: string }[] = [
   { value: 'custom', label: 'Custom' },
 ];
 
-let itemCounter = 0;
-/** A new item is shared by everyone on the bill until the user picks "Only some". */
-const newItem = (): DraftItem => ({
-  key: `item-${++itemCounter}`,
-  name: '',
-  price: '',
-  everyone: true,
-  sharers: [],
-});
+function MainScreen({
+  draft,
+  errors,
+  members,
+  me,
+  showLegacyExtras,
+  update,
+  totalRef,
+  titleRef,
+  categoryRef,
+  payersRef,
+  participantsRef,
+  extrasRef,
+  splitRef,
+  dateRef,
+  moreFacesRef,
+  onOpenAddCategory,
+  onOpenPaidBy,
+  onToggleParticipant,
+  onSelectAll,
+  onClearAll,
+  onOpenMoreShared,
+}: MainScreenProps) {
+  const categories = useMyCategories(me);
+  const paidLabel = paidByLabel(draft.payers, members, me);
 
-function SplitStep(props: StepProps & HeadingProps) {
-  const { draft, update, headingRef } = props;
-  const total = totalOf(draft) ?? 0;
-
-  function choose(mode: SplitMode) {
+  function chooseMode(mode: SplitMode) {
     update((d) => ({
       mode,
       items: mode === 'by_item' && d.items.length === 0 ? [newItem()] : d.items,
@@ -536,54 +575,243 @@ function SplitStep(props: StepProps & HeadingProps) {
 
   return (
     <>
-      <StepTitle
-        headingRef={headingRef}
-        title="Split mode"
-        subtitle={`${draft.title.trim()} • ${formatRs(total)}`}
-      />
-      <div
-        role="radiogroup"
-        aria-label="Split mode"
-        className="grid grid-cols-3 gap-1 rounded-control bg-track p-1"
-      >
-        {MODES.map((m) => (
-          <button
-            key={m.value}
-            type="button"
-            role="radio"
-            aria-checked={draft.mode === m.value}
-            onClick={() => choose(m.value)}
-            className={cn(
-              'min-h-11 rounded-[10px] text-small font-medium',
-              draft.mode === m.value ? 'bg-card text-primary shadow-card' : 'text-muted',
-            )}
-          >
-            {m.label}
-          </button>
-        ))}
+      {/* 1. Total amount */}
+      <div className="flex flex-col gap-1.5">
+        <Card
+          className={cn('flex flex-col items-center gap-1 py-4', errors.total && 'border-rejected')}
+        >
+          <label htmlFor="total" className="text-small text-muted">
+            Total amount
+          </label>
+          <div className="flex items-baseline justify-center gap-2">
+            <span aria-hidden="true" className="text-title font-semibold text-muted">
+              Rs
+            </span>
+            <input
+              ref={totalRef}
+              id="total"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="0"
+              aria-invalid={Boolean(errors.total)}
+              value={draft.total}
+              onChange={(e) => update({ total: e.target.value })}
+              className="w-44 bg-transparent text-[34px] leading-[42px] font-bold text-ink outline-none placeholder:text-line"
+            />
+          </div>
+          <p className="text-caption text-muted">Whole rupees</p>
+        </Card>
+        {errors.total && (
+          <p role="alert" className="text-small font-medium text-rejected">
+            {errors.total}
+          </p>
+        )}
       </div>
-      {draft.mode === 'by_item' && <ItemsEditor {...props} />}
-      {draft.mode === 'custom' && <CustomEditor {...props} />}
-      <SharePreview {...props} />
+
+      {/* 2. Title */}
+      <Input
+        ref={titleRef}
+        label="Title"
+        placeholder="e.g. Dinner at Savour"
+        maxLength={80}
+        value={draft.title}
+        error={errors.title}
+        onChange={(e) => update({ title: e.target.value })}
+      />
+
+      {/* 3. Category */}
+      <div ref={categoryRef} tabIndex={-1} className="flex flex-col gap-2 outline-none">
+        <QueryBoundary
+          query={categories}
+          loadingLabel="Loading categories…"
+          errorTitle="Couldn't load categories"
+        >
+          {(list) => (
+            <div className="flex flex-col gap-2">
+              <ChoiceChips
+                label="Category"
+                options={list.map((c) => ({ value: c.id, label: c.name }))}
+                value={draft.categoryId ?? ''}
+                onChange={(categoryId) => update({ categoryId })}
+              />
+              <button
+                type="button"
+                onClick={onOpenAddCategory}
+                className="min-h-11 self-start rounded-full border border-dashed border-primary px-4 text-small font-medium text-primary"
+              >
+                + Add new
+              </button>
+            </div>
+          )}
+        </QueryBoundary>
+        {errors.category && (
+          <p role="alert" className="text-small font-medium text-rejected">
+            {errors.category}
+          </p>
+        )}
+      </div>
+
+      {/* 4. Paid by */}
+      <div className="flex flex-col gap-1.5">
+        <span className="text-label font-semibold text-ink">Paid by</span>
+        <button
+          ref={payersRef}
+          type="button"
+          onClick={onOpenPaidBy}
+          aria-label={`Paid by: ${paidLabel}`}
+          className={cn(
+            'flex min-h-12 w-full items-center justify-between gap-3 rounded-control border bg-card px-4 py-3 text-left shadow-card hover:bg-bg',
+            errors.payers ? 'border-rejected' : 'border-line',
+          )}
+        >
+          <span className="min-w-0 truncate text-body font-medium text-ink">{paidLabel}</span>
+          <Icon name="chevronRight" size={18} className="shrink-0 text-muted" />
+        </button>
+        {errors.payers && (
+          <p role="alert" className="text-small font-medium text-rejected">
+            {errors.payers}
+          </p>
+        )}
+      </div>
+
+      {/* 5. Shared by */}
+      <div ref={participantsRef} tabIndex={-1} className="outline-none">
+        <SharedBySection
+          draft={draft}
+          members={members}
+          me={me}
+          error={errors.participants}
+          onToggleMember={onToggleParticipant}
+          onSelectAll={onSelectAll}
+          onClearAll={onClearAll}
+          onOpenMore={onOpenMoreShared}
+          moreButtonRef={moreFacesRef}
+        />
+      </div>
+
+      {/* Legacy Extras (only when editing an old bill that had tax, service charge or tip) */}
+      {showLegacyExtras && (
+        <div ref={extrasRef} tabIndex={-1} className="flex flex-col gap-2 outline-none">
+          <span className="text-label font-semibold text-ink">Extras on this bill</span>
+          <Card className="flex flex-col gap-3">
+            <Input
+              label="Tax (GST)"
+              prefix="Rs"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="0"
+              value={draft.tax}
+              onChange={(e) => update({ tax: e.target.value })}
+            />
+            <Input
+              label="Service charge"
+              prefix="Rs"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="0"
+              value={draft.service}
+              onChange={(e) => update({ service: e.target.value })}
+            />
+            <Input
+              label="Tip"
+              prefix="Rs"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="0"
+              value={draft.tip}
+              onChange={(e) => update({ tip: e.target.value })}
+            />
+          </Card>
+          {errors.extras && (
+            <p role="alert" className="text-small font-medium text-rejected">
+              {errors.extras}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* 6. Split */}
+      <div ref={splitRef} tabIndex={-1} className="flex flex-col gap-3 outline-none">
+        <span className="text-label font-semibold text-ink">Split</span>
+        <div
+          role="radiogroup"
+          aria-label="Split mode"
+          className="grid grid-cols-3 gap-1 rounded-control bg-track p-1"
+        >
+          {MODES.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              role="radio"
+              aria-checked={draft.mode === m.value}
+              onClick={() => chooseMode(m.value)}
+              className={cn(
+                'min-h-11 rounded-[10px] text-small font-medium',
+                draft.mode === m.value ? 'bg-card text-primary shadow-card' : 'text-muted',
+              )}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {draft.mode === 'by_item' && (
+          <ItemsEditor draft={draft} update={update} members={members} />
+        )}
+        {draft.mode === 'custom' && (
+          <CustomEditor draft={draft} update={update} members={members} me={me} />
+        )}
+        {errors.split && (
+          <p role="alert" className="text-small font-medium text-rejected">
+            {errors.split}
+          </p>
+        )}
+      </div>
+
+      {/* 7. Date */}
+      <Input
+        ref={dateRef}
+        label="Date"
+        type="date"
+        max={todayLocal()}
+        value={draft.date}
+        error={errors.date}
+        onChange={(e) => update({ date: e.target.value })}
+      />
     </>
   );
 }
 
-function ItemsEditor({ draft, update, members }: StepProps) {
+const memberName = (members: readonly WizardMember[], id: string) =>
+  members.find((m) => m.id === id)?.name ?? 'Member';
+
+function ItemsEditor({
+  draft,
+  update,
+  members,
+}: {
+  draft: Draft;
+  update: MainScreenProps['update'];
+  members: readonly WizardMember[];
+}) {
   const subtotal = subtotalOf(draft) ?? 0;
+  const extras = extrasOf(draft) ?? 0;
   const added = draft.items.reduce((s, i) => s + (parseRupees(i.price) ?? 0), 0);
+  const anyItemHasPrice = draft.items.some((i) => (parseRupees(i.price) ?? 0) > 0);
+  const left = subtotal - added;
+
   const setItem = (key: string, change: Partial<DraftItem>) =>
     update((d) => ({ items: d.items.map((i) => (i.key === key ? { ...i, ...change } : i)) }));
 
   return (
     <section aria-label="Items" className="flex flex-col gap-3">
-      <p role="status" className="text-small text-muted">
-        Items must add up to <span className="font-semibold text-ink">{formatRs(subtotal)}</span>{' '}
-        (the bill before extras). Added so far: {formatRs(added)}
-        {added !== subtotal &&
-          ` (${formatRs(Math.abs(subtotal - added))} ${added < subtotal ? 'to go' : 'too much'})`}
-        .
-      </p>
+      {subtotal > 0 && (
+        <p role="status" className="text-small text-muted">
+          Items must add up to <span className="font-semibold text-ink">{formatRs(subtotal)}</span>
+          {extras > 0 ? ' (the bill before extras)' : ''}. Added so far: {formatRs(added)}
+          {added !== subtotal && ` (${formatRs(Math.abs(left))} ${left > 0 ? 'left' : 'too much'})`}
+          .
+        </p>
+      )}
       {draft.items.map((item, n) => (
         <Card key={item.key} className="flex flex-col gap-3">
           <div className="flex items-end gap-2">
@@ -620,6 +848,28 @@ function ItemsEditor({ draft, update, members }: StepProps) {
           />
         </Card>
       ))}
+      {anyItemHasPrice && subtotal > 0 && left > 0 && (
+        <div className="flex flex-col gap-2 rounded-control bg-track px-3.5 py-3">
+          <p className="text-small text-muted">
+            {formatRs(left)} left. Add another item, or add it as tax and service.
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            fullWidth
+            onClick={() =>
+              update((d) => ({
+                items: [
+                  ...d.items,
+                  newItem({ name: 'Tax and service', price: String(left), everyone: true }),
+                ],
+              }))
+            }
+          >
+            Add {formatRs(left)} as tax and service
+          </Button>
+        </div>
+      )}
       <Button
         variant="secondary"
         icon="add"
@@ -633,7 +883,6 @@ function ItemsEditor({ draft, update, members }: StepProps) {
   );
 }
 
-/** "Shared by: Everyone / Only some" for one item; under Only some, tap each person. */
 function ItemSharedBy({
   n,
   item,
@@ -644,7 +893,7 @@ function ItemSharedBy({
   n: number;
   item: DraftItem;
   participants: string[];
-  members: StepProps['members'];
+  members: readonly WizardMember[];
   onChange: (change: Partial<DraftItem>) => void;
 }) {
   const label = item.name.trim() || `item ${n + 1}`;
@@ -719,7 +968,7 @@ function ItemSharedBy({
                   )}
                 >
                   {on ? '✓ ' : ''}
-                  {nameOf(members, u)}
+                  {memberName(members, u)}
                 </button>
               );
             })}
@@ -730,93 +979,93 @@ function ItemSharedBy({
   );
 }
 
-function CustomEditor({ draft, update, members, me }: StepProps) {
+function CustomEditor({
+  draft,
+  update,
+  members,
+  me,
+}: {
+  draft: Draft;
+  update: MainScreenProps['update'];
+  members: readonly WizardMember[];
+  me: string;
+}) {
   const subtotal = subtotalOf(draft) ?? 0;
+  const extras = extrasOf(draft) ?? 0;
   const assigned = draft.participants.reduce(
     (s, u) => s + (parseRupees(draft.custom[u] ?? '') ?? 0),
     0,
   );
   return (
     <section aria-label="Custom amounts" className="flex flex-col gap-3">
-      <p role="status" className="text-small text-muted">
-        Amounts must add up to <span className="font-semibold text-ink">{formatRs(subtotal)}</span>{' '}
-        (the bill before extras). Assigned: {formatRs(assigned)}.
-      </p>
-      <ListCard>
-        {draft.participants.map((u) => (
-          <li key={u} className="flex items-center justify-between gap-3 px-4 py-3">
-            <span className="min-w-0 truncate text-heading font-medium">
-              {nameOf(members, u)}
-              {u === me && ' (You)'}
-            </span>
-            <SmallAmountInput
-              label={`Amount for ${nameOf(members, u)}`}
-              placeholder="0"
-              value={draft.custom[u] ?? ''}
-              onChange={(e) => update((d) => ({ custom: { ...d.custom, [u]: e.target.value } }))}
-            />
-          </li>
-        ))}
-      </ListCard>
-    </section>
-  );
-}
-
-/** Live shares (Figma step 4 list): each person's amount including extras. */
-function SharePreview({ draft, members, me }: StepProps) {
-  const input = toSplitInput(draft);
-  const valid = input && !stepProblem('split', draft);
-  const result = valid ? computeSplit(input) : null;
-  const extras = extrasOf(draft) ?? 0;
-  return (
-    <section aria-labelledby="preview-heading" className="flex flex-col gap-2">
-      <h2 id="preview-heading" className="text-heading font-semibold">
-        Each person's share{extras > 0 ? ' (with extras)' : ''}
-      </h2>
+      {subtotal > 0 && (
+        <p role="status" className="text-small text-muted">
+          Amounts must add up to{' '}
+          <span className="font-semibold text-ink">{formatRs(subtotal)}</span>
+          {extras > 0 ? ' (the bill before extras)' : ''}. Assigned: {formatRs(assigned)}.
+        </p>
+      )}
       <ListCard>
         {draft.participants.map((u) => {
-          const share = result?.shares.find((s) => s.userId === u);
+          const m = members.find((x) => x.id === u);
+          const name = m?.name ?? 'Member';
           return (
             <li key={u} className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="min-w-0 truncate text-heading font-medium">
-                {nameOf(members, u)}
-                {u === me && ' (You)'}
-              </span>
-              <span className="text-heading font-semibold">
-                {share ? formatRs(share.amount) : '–'}
-              </span>
+              <div className="min-w-0">
+                <p className="truncate text-heading font-medium">
+                  {name}
+                  {u === me && ' (You)'}
+                </p>
+                {m?.left && <p className="text-caption text-muted">Left the group</p>}
+              </div>
+              <SmallAmountInput
+                label={`Amount for ${name}`}
+                placeholder="0"
+                value={draft.custom[u] ?? ''}
+                onChange={(e) => update((d) => ({ custom: { ...d.custom, [u]: e.target.value } }))}
+              />
             </li>
           );
         })}
       </ListCard>
-      {!result && <p className="text-small text-muted">Shares appear once the amounts add up.</p>}
     </section>
   );
 }
 
-// ------------------------------------------------------------------- 6. review
+// ---------------------------------------------------------------- Review screen
 
-function ReviewStep({ draft, members, me, headingRef }: StepProps & HeadingProps) {
+function ReviewScreen({
+  draft,
+  members,
+  me,
+  headingRef,
+}: {
+  draft: Draft;
+  members: readonly WizardMember[];
+  me: string;
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+}) {
   const categories = useMyCategories(me);
   const category = categories.data?.find((c) => c.id === draft.categoryId);
   const input = toSplitInput(draft);
-  const result = input && !stepProblem('review', draft) ? computeSplit(input) : null;
+  const errors = validateDraft(draft);
+  const result = input && !firstErrorField(errors) ? computeSplit(input) : null;
   const total = totalOf(draft) ?? 0;
   const funders = draft.payers.map((p) => p.userId);
   const amounts = payerAmounts(draft);
   const paidBy = amounts
     .map(
       (p) =>
-        `${nameOf(members, p.userId)}${amounts.length > 1 ? ` (${formatRs(p.amount ?? 0)})` : ''}`,
+        `${memberName(members, p.userId)}${amounts.length > 1 ? ` (${formatRs(p.amount ?? 0)})` : ''}`,
     )
     .join(', ');
-  const extraTo = funders.map((u) => nameOf(members, u)).join(' and ');
+  const extraTo = funders.map((u) => memberName(members, u)).join(' and ');
 
   return (
     <>
-      <h1 ref={headingRef} tabIndex={-1} className="sr-only">
+      <h2 ref={headingRef} tabIndex={-1} className="sr-only">
         Review expense
-      </h1>
+      </h2>
       <Card className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-small text-muted">{draft.title.trim()}</p>
@@ -839,7 +1088,7 @@ function ReviewStep({ draft, members, me, headingRef }: StepProps & HeadingProps
       </p>
       <section aria-labelledby="shares-heading" className="flex flex-col gap-2">
         <h2 id="shares-heading" className="text-heading font-semibold">
-          Each person's share
+          Each person&apos;s share
         </h2>
         {result ? (
           <ListCard>
@@ -850,7 +1099,7 @@ function ReviewStep({ draft, members, me, headingRef }: StepProps & HeadingProps
                 <li key={s.userId} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-heading font-medium">
-                      {nameOf(members, s.userId)}
+                      {memberName(members, s.userId)}
                       {s.userId === me && ' (You)'}
                       {paid && ' (Paid)'}
                     </p>

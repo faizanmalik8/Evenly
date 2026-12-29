@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { EmptyState, QueryBoundary } from '@/components/ui';
 import { useGroup } from '@/features/groups/hooks';
 import type { Group } from '@/features/groups/types';
@@ -53,7 +53,6 @@ export default function EditExpensePage() {
 }
 
 function EditWizard({ group, expense, me }: { group: Group; expense: Expense; me: string }) {
-  const navigate = useNavigate();
   const change = useChangeExpense(expense.id);
   const direct = expense.payers.every((p) => p.user_id === me);
   const { format } = useDisplayName();
@@ -68,6 +67,7 @@ function EditWizard({ group, expense, me }: { group: Group; expense: Expense; me
       group={group}
       me={me}
       initial={draftFromSnapshot(snapshotOf(expense))}
+      isEditing
       saveLabel={direct ? 'Save changes' : 'Send for approval'}
       cancelLabel="Cancel editing"
       saving={change.isPending}
@@ -80,13 +80,10 @@ function EditWizard({ group, expense, me }: { group: Group; expense: Expense; me
           </InfoNote>
         )
       }
-      onSave={(draft) => {
+      onSave={(draft, finish) => {
         const { group_id: _group, ...proposed } = toNewExpense(draft, group.id);
         void _group;
-        change.mutate(
-          { kind: 'edit', proposed },
-          { onSuccess: () => void navigate(detail, { replace: true }) },
-        );
+        change.mutate({ kind: 'edit', proposed }, { onSuccess: () => finish(detail) });
       }}
     />
   );
