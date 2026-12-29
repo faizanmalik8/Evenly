@@ -202,9 +202,12 @@ describe('Quick Add expense (2 screens)', () => {
     await user.click(within(paidDialog).getByRole('button', { name: /Sara/ }));
     expect(await screen.findByRole('button', { name: 'Paid by: Sara' })).toBeInTheDocument();
 
-    // Open again -> Several people paid -> assign 600 and 400 -> Done -> "Sara and Omar"
+    // Open again -> Several people paid -> shows "You" (not "Ali (You)"), assign 600 and 400 -> Done
     await user.click(screen.getByRole('button', { name: 'Paid by: Sara' }));
     await user.click(screen.getByRole('button', { name: 'Several people paid' }));
+    const multiDialog = screen.getByRole('dialog', { name: 'Who paid?' });
+    expect(within(multiDialog).getByRole('checkbox', { name: 'You' })).toBeInTheDocument();
+    expect(within(multiDialog).queryByText('Ali (You)')).not.toBeInTheDocument();
     const saraAmt = screen.getByLabelText('Amount Sara paid');
     await user.clear(saraAmt);
     await user.type(saraAmt, '600');

@@ -382,7 +382,7 @@ export function ExpenseWizard({
         </h1>
       </header>
 
-      <main className="flex flex-1 flex-col gap-5 px-4 pt-4 pb-6">
+      <main className="flex flex-1 flex-col gap-4 px-4 pt-3 pb-6">
         {isReview ? (
           <ReviewScreen draft={draft} members={members} me={me} headingRef={reviewHeadingRef} />
         ) : (
@@ -581,26 +581,37 @@ function MainScreen({
       {/* 1. Total amount */}
       <div className="flex flex-col gap-1.5">
         <Card
-          className={cn('flex flex-col items-center gap-1 py-4', errors.total && 'border-rejected')}
+          className={cn('flex flex-col items-center gap-1 py-3', errors.total && 'border-rejected')}
         >
           <label htmlFor="total" className="text-small text-muted">
             Total amount
           </label>
-          <div className="flex items-baseline justify-center gap-2">
-            <span aria-hidden="true" className="text-title font-semibold text-muted">
+          <div
+            onClick={() => totalRef.current?.focus()}
+            className="flex w-full cursor-text items-baseline justify-center gap-2"
+          >
+            <span aria-hidden="true" className="shrink-0 text-title font-semibold text-muted">
               Rs
             </span>
-            <input
-              ref={totalRef}
-              id="total"
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="0"
-              aria-invalid={Boolean(errors.total)}
-              value={draft.total}
-              onChange={(e) => update({ total: e.target.value })}
-              className="w-44 bg-transparent text-[34px] leading-[42px] font-bold text-ink outline-none placeholder:text-line"
-            />
+            <div className="inline-grid max-w-[calc(100%-3rem)] items-baseline">
+              <span
+                aria-hidden="true"
+                className="invisible col-start-1 row-start-1 text-[34px] leading-[42px] font-bold whitespace-pre"
+              >
+                {draft.total || '0'}
+              </span>
+              <input
+                ref={totalRef}
+                id="total"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="0"
+                aria-invalid={Boolean(errors.total)}
+                value={draft.total}
+                onChange={(e) => update({ total: e.target.value })}
+                className="col-start-1 row-start-1 w-full min-w-[1ch] bg-transparent text-[34px] leading-[42px] font-bold text-ink outline-none placeholder:text-line"
+              />
+            </div>
           </div>
           <p className="text-caption text-muted">Whole rupees</p>
         </Card>
@@ -630,21 +641,22 @@ function MainScreen({
           errorTitle="Couldn't load categories"
         >
           {(list) => (
-            <div className="flex flex-col gap-2">
-              <ChoiceChips
-                label="Category"
-                options={list.map((c) => ({ value: c.id, label: c.name }))}
-                value={draft.categoryId ?? ''}
-                onChange={(categoryId) => update({ categoryId })}
-              />
-              <button
-                type="button"
-                onClick={onOpenAddCategory}
-                className="min-h-11 self-start rounded-full border border-dashed border-primary px-4 text-small font-medium text-primary"
-              >
-                + Add new
-              </button>
-            </div>
+            <ChoiceChips
+              label="Category"
+              scrollable
+              options={list.map((c) => ({ value: c.id, label: c.name }))}
+              value={draft.categoryId ?? ''}
+              onChange={(categoryId) => update({ categoryId })}
+              trailing={
+                <button
+                  type="button"
+                  onClick={onOpenAddCategory}
+                  className="min-h-11 shrink-0 rounded-full border border-dashed border-primary px-4 text-small font-medium whitespace-nowrap text-primary"
+                >
+                  + Add new
+                </button>
+              }
+            />
           )}
         </QueryBoundary>
         {errors.category && (

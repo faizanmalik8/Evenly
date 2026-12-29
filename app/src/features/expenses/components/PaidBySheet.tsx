@@ -147,8 +147,9 @@ function PaidBySheetContent({
               <PersonCheckRow
                 key={m.id}
                 userId={m.id}
-                name={m.left ? `${m.name} · Left the group` : m.name}
-                isMe={m.id === me}
+                name={m.id === me ? 'You' : m.left ? `${m.name} · Left the group` : m.name}
+                avatarName={m.realName}
+                isMe={false}
                 checked={!!payer}
                 onToggle={() => toggleMulti(m.id)}
               >
