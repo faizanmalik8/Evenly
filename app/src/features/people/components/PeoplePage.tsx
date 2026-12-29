@@ -11,12 +11,14 @@ import {
   QueryBoundary,
 } from '@/components/ui';
 import { useMyGroups } from '@/features/groups/hooks';
-import type { Group } from '@/features/groups/types';
 import { PersonAvatar } from '@/features/payments/components/parts';
 import { PersonStatusBadge } from '@/features/payments/components/PersonStatusBadge';
 import { useMyOverview } from '@/features/payments/hooks';
-import { allPersonTotals, type PersonStatus } from '@/features/payments/settlements';
-import type { Settlement } from '@/features/payments/types';
+import {
+  allPersonTotals,
+  personNameFrom,
+  type PersonStatus,
+} from '@/features/payments/settlements';
 import { useUserId } from '@/features/profile/hooks';
 import { describeError } from '@/lib/queryClient';
 import { useMyPeople, useToggleFavorite } from '../hooks';
@@ -32,25 +34,6 @@ import { StarButton } from './StarButton';
 
 const SETTLED_STATUS: PersonStatus = { kind: 'settled', amount: 0 };
 
-function fallbackNameFor(
-  groups: Group[],
-  settlements: Settlement[],
-  me: string,
-  userId: string,
-): string {
-  for (const g of groups) {
-    const found = g.everyone.find((m) => m.user_id === userId)?.profile?.full_name;
-    if (found) return found;
-  }
-  const s = settlements.find(
-    (x) =>
-      (x.payer_id === me && x.receiver_id === userId) ||
-      (x.receiver_id === me && x.payer_id === userId),
-  );
-  if (s) return s.payer_id === userId ? s.payer_name : s.receiver_name;
-  return 'Someone';
-}
-
 /**
  * People bottom tab (/people): Favourites, Recent (top 5 excluding favourites), and All people,
  * with live search and each person's live total balance.
@@ -65,15 +48,28 @@ export default function PeoplePage() {
   const [favError, setFavError] = useState<string | null>(null);
   const [pendingRemove, setPendingRemove] = useState<Person | null>(null);
 
-  const balancesReady =
-    groupsQuery.isSuccess &&
-    overview.balances.isSuccess &&
-    overview.waiting.isSuccess &&
-    overview.settlements.isSuccess;
+  const balancesHaveData =
+    groupsQuery.data !== undefined &&
+    overview.balances.data !== undefined &&
+    overview.waiting.data !== undefined &&
+    overview.settlements.data !== undefined;
+  const balancesFailed =
+    !balancesHaveData &&
+    (groupsQuery.isError ||
+      overview.balances.isError ||
+      overview.waiting.isError ||
+      overview.settlements.isError);
+
+  const retryBalances = () => {
+    void groupsQuery.refetch();
+    void overview.balances.refetch();
+    void overview.waiting.refetch();
+    void overview.settlements.refetch();
+  };
 
   const { statusByPerson, extraOpenPeople } = useMemo(() => {
     if (
-      !balancesReady ||
+      !balancesHaveData ||
       !groupsQuery.data ||
       !overview.balances.data ||
       !overview.waiting.data ||
@@ -100,7 +96,7 @@ export default function PeoplePage() {
       if (!knownIds.has(p.userId)) {
         extras.push({
           person_id: p.userId,
-          full_name: fallbackNameFor(groups, settlements, me, p.userId),
+          full_name: personNameFrom(groups, settlements, me, p.userId),
           phone: null,
           is_favorite: false,
           nickname: null,
@@ -111,7 +107,7 @@ export default function PeoplePage() {
     }
     return { statusByPerson: map, extraOpenPeople: extras };
   }, [
-    balancesReady,
+    balancesHaveData,
     groupsQuery.data,
     overview.balances.data,
     overview.waiting.data,
@@ -207,6 +203,18 @@ export default function PeoplePage() {
                 </div>
 
                 {favError && <FormMessage>{favError}</FormMessage>}
+                {balancesFailed && (
+                  <div className="flex items-center justify-between gap-3 rounded-control bg-track px-3.5 py-2 text-small text-muted">
+                    <span>Couldn&apos;t load balances</span>
+                    <button
+                      type="button"
+                      onClick={retryBalances}
+                      className="min-h-11 shrink-0 px-2 font-semibold text-primary"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
 
                 {searching ? (
                   matches.length === 0 ? (
@@ -354,8 +362,12 @@ function PersonRow({
         <div className="min-w-0 flex-1">
           <p className="truncate text-heading font-medium">{shown.main}</p>
           {shown.secondary && <p className="truncate text-caption text-muted">{shown.secondary}</p>}
+          {status && (
+            <div className="mt-1">
+              <PersonStatusBadge status={status} className="inline-block" />
+            </div>
+          )}
         </div>
-        {status && <PersonStatusBadge status={status} />}
       </Link>
       <StarButton name={shown.main} isFavorite={p.is_favorite} onToggle={onToggleStar} />
     </div>

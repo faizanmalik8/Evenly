@@ -8,7 +8,17 @@ import type { Person } from '@/features/people/types';
 import type { Group, GroupMember } from '../types';
 import HomePage from './HomePage';
 
-const ok = <T,>(data: T) => ({ status: 'success', data, isPending: false, isError: false });
+const refetchBalances = vi.fn();
+const refetchWaiting = vi.fn();
+const refetchSettlements = vi.fn();
+const ok = <T,>(data: T, refetch = vi.fn()) => ({
+  status: 'success' as const,
+  data,
+  isSuccess: true,
+  isPending: false,
+  isError: false,
+  refetch,
+});
 const member = (
   user_id: string,
   hidden_at: string | null = null,
@@ -41,6 +51,11 @@ let waiting: Payment[] = [];
 let settlements: Settlement[] = [];
 let myGroups: Group[] = [];
 let myPeople: Person[] = [];
+let overviewOverride: {
+  balances: unknown;
+  waiting: unknown;
+  settlements: unknown;
+} | null = null;
 
 vi.mock('@/features/profile/hooks', () => ({
   useUserId: () => 'me',
@@ -58,11 +73,12 @@ vi.mock('@/features/people/hooks', () => ({
   },
 }));
 vi.mock('@/features/payments/hooks', () => ({
-  useMyOverview: () => ({
-    balances: ok(pairs),
-    waiting: ok(waiting),
-    settlements: ok(settlements),
-  }),
+  useMyOverview: () =>
+    overviewOverride ?? {
+      balances: ok(pairs, refetchBalances),
+      waiting: ok(waiting, refetchWaiting),
+      settlements: ok(settlements, refetchSettlements),
+    },
 }));
 const prefetched: string[] = [];
 vi.mock('@/app/prefetch', () => ({
@@ -75,11 +91,13 @@ vi.mock('../hooks', () => ({
 
 describe('Home: hidden groups and Total view', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     prefetched.length = 0;
     pairs = [];
     waiting = [];
     settlements = [];
     myPeople = [];
+    overviewOverride = null;
     myGroups = [
       group('g1', 'Office lunch', false, 'active'),
       group('g2', 'Murree Trip', true, 'archived'),
@@ -228,5 +246,63 @@ describe('Home: hidden groups and Total view', () => {
     expect(
       within(peopleSection).queryByRole('button', { name: /Show settled people/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it('shows placeholders while balances load, "—" with Try again on failure, and real Rs 0 once loaded', async () => {
+    // Loading with no data -> placeholders, NOT Rs 0
+    overviewOverride = {
+      balances: {
+        status: 'pending',
+        data: undefined,
+        isSuccess: false,
+        isPending: true,
+        isError: false,
+        refetch: refetchBalances,
+      },
+      waiting: ok([], refetchWaiting),
+      settlements: ok([], refetchSettlements),
+    };
+    const { unmount: unmountLoading } = render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByLabelText('Loading balance')).toHaveLength(2);
+    expect(screen.queryByText('Rs 0')).not.toBeInTheDocument();
+    unmountLoading();
+
+    // Error with no data -> "—", "Couldn't load balances", and Try again calls refetch
+    overviewOverride = {
+      balances: {
+        status: 'error',
+        data: undefined,
+        isSuccess: false,
+        isPending: false,
+        isError: true,
+        refetch: refetchBalances,
+      },
+      waiting: ok([], refetchWaiting),
+      settlements: ok([], refetchSettlements),
+    };
+    const { unmount: unmountError } = render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText('—')).toHaveLength(2);
+    expect(screen.queryByText('Rs 0')).not.toBeInTheDocument();
+    expect(screen.getByText("Couldn't load balances")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetchBalances).toHaveBeenCalledOnce();
+    unmountError();
+
+    // Real zero once loaded
+    overviewOverride = null;
+    render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText('Rs 0')).toHaveLength(2);
   });
 });

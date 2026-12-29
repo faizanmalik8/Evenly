@@ -8,6 +8,7 @@ import { useMyOverview } from '@/features/payments/hooks';
 import {
   allPersonTotals,
   groupHasPendingSettlement,
+  personNameFrom,
   type PersonTotal,
 } from '@/features/payments/settlements';
 import type { Payment, Settlement } from '@/features/payments/types';
@@ -83,7 +84,23 @@ export default function HomePage() {
   const { format: formatPerson } = useDisplayName();
   const pairs = overview.balances.data ?? [];
   const waiting = overview.waiting.data ?? [];
-  const settlements = overview.settlements?.data ?? [];
+  const settlements = overview.settlements.data ?? [];
+  const hasOverviewData =
+    overview.balances.data !== undefined &&
+    overview.waiting.data !== undefined &&
+    overview.settlements.data !== undefined;
+  const overviewError =
+    overview.balances.isError || overview.waiting.isError || overview.settlements.isError;
+  const overviewState: 'ready' | 'loading' | 'error' = hasOverviewData
+    ? 'ready'
+    : overviewError
+      ? 'error'
+      : 'loading';
+  const retryOverview = () => {
+    void overview.balances.refetch();
+    void overview.waiting.refetch();
+    void overview.settlements.refetch();
+  };
   const name = profile.data?.full_name ?? '';
 
   return (
@@ -115,18 +132,23 @@ export default function HomePage() {
           }
         >
           {(all) => {
-            const totals = allPersonTotals(pairs, all, settlements, waiting, userId);
+            const totals =
+              overviewState === 'ready'
+                ? allPersonTotals(pairs, all, settlements, waiting, userId)
+                : null;
             return (
               <>
                 <Summary
-                  youOwe={totals.youOwe}
-                  youAreOwed={totals.youAreOwed}
+                  state={overviewState}
+                  youOwe={totals?.youOwe ?? 0}
+                  youAreOwed={totals?.youAreOwed ?? 0}
                   waiting={waiting}
                   settlements={settlements}
                   me={userId}
+                  onRetry={retryOverview}
                 />
                 <CreateJoinButtons />
-                {totals.open.length > 0 && (
+                {totals && totals.open.length > 0 && (
                   <TotalWithEachPerson
                     open={totals.open}
                     groups={all}
@@ -185,17 +207,21 @@ export default function HomePage() {
 }
 
 function Summary({
+  state,
   youOwe,
   youAreOwed,
   waiting,
   settlements,
   me,
+  onRetry,
 }: {
+  state: 'ready' | 'loading' | 'error';
   youOwe: number;
   youAreOwed: number;
   waiting: Payment[];
   settlements: Settlement[];
   me: string;
+  onRetry: () => void;
 }) {
   const paymentsToAnswer = waiting.filter((p) => p.receiver_id === me);
   const settlementsToAnswer = settlements.filter(
@@ -214,14 +240,44 @@ function Summary({
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-card border border-line bg-card p-4 shadow-card">
           <p className="text-small text-muted">You owe</p>
-          <p className="text-title font-bold text-owe tabular-nums">{formatRs(youOwe)}</p>
+          {state === 'loading' ? (
+            <span
+              aria-label="Loading balance"
+              className="mt-1.5 block h-7 w-20 animate-pulse rounded bg-track"
+            />
+          ) : state === 'error' ? (
+            <p className="text-title font-bold text-muted">—</p>
+          ) : (
+            <p className="text-title font-bold text-owe tabular-nums">{formatRs(youOwe)}</p>
+          )}
         </div>
         <div className="rounded-card border border-line bg-card p-4 shadow-card">
           <p className="text-small text-muted">You are owed</p>
-          <p className="text-title font-bold text-owed tabular-nums">{formatRs(youAreOwed)}</p>
+          {state === 'loading' ? (
+            <span
+              aria-label="Loading balance"
+              className="mt-1.5 block h-7 w-20 animate-pulse rounded bg-track"
+            />
+          ) : state === 'error' ? (
+            <p className="text-title font-bold text-muted">—</p>
+          ) : (
+            <p className="text-title font-bold text-owed tabular-nums">{formatRs(youAreOwed)}</p>
+          )}
         </div>
       </div>
-      {totalToAnswer > 0 && targetUrl && (
+      {state === 'error' && (
+        <div className="flex items-center justify-between gap-3 rounded-control bg-track px-3.5 py-2 text-small text-muted">
+          <span>Couldn&apos;t load balances</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="min-h-11 shrink-0 px-2 font-semibold text-primary"
+          >
+            Try again
+          </button>
+        </div>
+      )}
+      {state === 'ready' && totalToAnswer > 0 && targetUrl && (
         <Link
           to={targetUrl}
           className="flex items-center justify-between gap-3 rounded-card border border-waiting/30 bg-waiting-bg px-4 py-3 text-waiting"
@@ -239,25 +295,6 @@ function Summary({
 }
 
 const HOME_OPEN_PEOPLE_LIMIT = 3;
-
-function personName(
-  groups: Group[],
-  settlements: Settlement[],
-  me: string,
-  userId: string,
-): string {
-  for (const g of groups) {
-    const found = g.everyone.find((m) => m.user_id === userId)?.profile?.full_name;
-    if (found) return found;
-  }
-  const s = settlements.find(
-    (x) =>
-      (x.payer_id === me && x.receiver_id === userId) ||
-      (x.receiver_id === me && x.payer_id === userId),
-  );
-  if (s) return s.payer_id === userId ? s.payer_name : s.receiver_name;
-  return 'Someone';
-}
 
 function TotalWithEachPerson({
   open,
@@ -280,7 +317,7 @@ function TotalWithEachPerson({
       </h2>
       <ul className="overflow-hidden rounded-card border border-line bg-card shadow-card [&>*+*]:border-t [&>*+*]:border-line">
         {visible.map((p) => {
-          const real = personName(groups, settlements, me, p.userId);
+          const real = personNameFrom(groups, settlements, me, p.userId);
           const shown = formatPerson(p.userId, real);
           return (
             <li key={p.userId}>

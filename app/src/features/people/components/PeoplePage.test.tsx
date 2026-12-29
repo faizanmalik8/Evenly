@@ -12,12 +12,18 @@ vi.mock('@/features/profile/hooks', () => ({
   useUserId: () => 'u-me',
 }));
 
-const okQuery = <T,>(data: T) => ({
+const mockRefetchGroups = vi.fn();
+const mockRefetchBalances = vi.fn();
+const mockRefetchWaiting = vi.fn();
+const mockRefetchSettlements = vi.fn();
+
+const okQuery = <T,>(data: T, refetch = vi.fn()) => ({
   status: 'success' as const,
   data,
   isSuccess: true,
   isPending: false,
   isError: false,
+  refetch,
 });
 
 const mockGroupsQuery = vi.fn();
@@ -70,11 +76,11 @@ function renderPeople() {
 describe('PeoplePage (/people)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGroupsQuery.mockReturnValue(okQuery<Group[]>([]));
+    mockGroupsQuery.mockReturnValue(okQuery<Group[]>([], mockRefetchGroups));
     mockOverviewQuery.mockReturnValue({
-      balances: okQuery<PairBalance[]>([]),
-      waiting: okQuery<Payment[]>([]),
-      settlements: okQuery<Settlement[]>([]),
+      balances: okQuery<PairBalance[]>([], mockRefetchBalances),
+      waiting: okQuery<Payment[]>([], mockRefetchWaiting),
+      settlements: okQuery<Settlement[]>([], mockRefetchSettlements),
     });
   });
 
@@ -253,7 +259,11 @@ describe('PeoplePage (/people)', () => {
     ]);
 
     renderPeople();
-    expect(await screen.findByText('You owe Rs 400')).toBeInTheDocument();
+    const oweBadge = await screen.findByText('You owe Rs 400');
+    expect(oweBadge).toBeInTheDocument();
+    // Badge lives inside the text column directly under the name (not beside it)
+    const aliName = screen.getByText('Ali Khan');
+    expect(aliName.parentElement?.contains(oweBadge)).toBe(true);
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
     expect(screen.getByText('Owes you Rs 300')).toBeInTheDocument();
     expect(screen.getByText('Even, settle up')).toBeInTheDocument();
@@ -281,16 +291,18 @@ describe('PeoplePage (/people)', () => {
         isSuccess: false,
         isPending: true,
         isError: false,
+        refetch: mockRefetchBalances,
       },
-      waiting: okQuery<Payment[]>([]),
-      settlements: okQuery<Settlement[]>([]),
+      waiting: okQuery<Payment[]>([], mockRefetchWaiting),
+      settlements: okQuery<Settlement[]>([], mockRefetchSettlements),
     });
     const { unmount } = renderPeople();
     expect(await screen.findByText('Ali Khan')).toBeInTheDocument();
     expect(screen.queryByText('All settled')).not.toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load balances")).not.toBeInTheDocument();
     unmount();
 
-    // Error state
+    // Error state -> shows people, no "All settled", plus "Couldn't load balances" and Try again
     mockOverviewQuery.mockReturnValue({
       balances: {
         status: 'error',
@@ -298,12 +310,16 @@ describe('PeoplePage (/people)', () => {
         isSuccess: false,
         isPending: false,
         isError: true,
+        refetch: mockRefetchBalances,
       },
-      waiting: okQuery<Payment[]>([]),
-      settlements: okQuery<Settlement[]>([]),
+      waiting: okQuery<Payment[]>([], mockRefetchWaiting),
+      settlements: okQuery<Settlement[]>([], mockRefetchSettlements),
     });
     renderPeople();
     expect(await screen.findByText('Ali Khan')).toBeInTheDocument();
     expect(screen.queryByText('All settled')).not.toBeInTheDocument();
+    expect(screen.getByText("Couldn't load balances")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(mockRefetchBalances).toHaveBeenCalledOnce();
   });
 });
