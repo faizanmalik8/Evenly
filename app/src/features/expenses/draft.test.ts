@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { computeSplit } from '@/lib/split';
-import { newDraft, stepProblem, toNewExpense, toSplitInput, type Draft } from './draft';
+import {
+  isDraftDirty,
+  memberHasSpecificData,
+  newDraft,
+  paidByLabel,
+  sharedBySummary,
+  stepProblem,
+  toNewExpense,
+  toSplitInput,
+  validateDraft,
+  type Draft,
+} from './draft';
 
 const members = ['ali', 'sara', 'omar'];
 const filled = (change: Partial<Draft> = {}): Draft => ({
@@ -110,6 +121,84 @@ describe('Add expense steps', () => {
     expect(stepProblem('split', d)).toBeNull();
     expect(toNewExpense(d, 'g1').custom).toEqual({ ali: 600, sara: 400, omar: 0 });
     d.custom.sara = '300';
-    expect(stepProblem('split', d)).toMatch(/add up/);
+    expect(stepProblem('split', d)).toMatch(/add up to the total/);
+  });
+
+  it('formats Paid by labels for You, one other, two people, and 3+ people', () => {
+    const list = [
+      { id: 'ali', name: 'Ali' },
+      { id: 'sara', name: 'Sara' },
+      { id: 'omar', name: 'Omar' },
+    ];
+    expect(paidByLabel([{ userId: 'ali' }], list, 'ali')).toBe('You');
+    expect(paidByLabel([{ userId: 'sara' }], list, 'ali')).toBe('Sara');
+    expect(paidByLabel([{ userId: 'ali' }, { userId: 'sara' }], list, 'ali')).toBe('You and Sara');
+    expect(
+      paidByLabel([{ userId: 'ali' }, { userId: 'sara' }, { userId: 'omar' }], list, 'ali'),
+    ).toBe('3 people');
+  });
+
+  it('formats Shared by live line safely while typing, with exact or "about" rounding, and count-only for custom/by-item', () => {
+    // Incomplete amount -> never throws, count only
+    expect(sharedBySummary(newDraft('ali', members), 3)).toBe('Everyone (3)');
+    // Exact equal split: Rs 900 / 3 = Rs 300 each
+    expect(sharedBySummary(filled({ total: '900' }), 3)).toBe('Everyone (3) · Rs 300 each');
+    // Unequal rounding: Rs 1,000 / 3 -> shares 332, 334, 334 -> most people pay 334 -> "about Rs 334 each"
+    expect(sharedBySummary(filled({ total: '1000' }), 3)).toBe('Everyone (3) · about Rs 334 each');
+    // Subset of members
+    expect(sharedBySummary(filled({ total: '1000', participants: ['ali', 'sara'] }), 3)).toBe(
+      '2 of 3 people · Rs 500 each',
+    );
+    // Custom / By item -> count only
+    expect(sharedBySummary(filled({ total: '1000', mode: 'custom' }), 3)).toBe('Everyone (3)');
+    expect(sharedBySummary(filled({ total: '1000', mode: 'by_item' }), 3)).toBe('Everyone (3)');
+  });
+
+  it('validates empty Shared by as "Choose at least one person" and checks memberHasSpecificData / isDraftDirty', () => {
+    const base = newDraft('ali', members, '2026-12-10');
+    expect(isDraftDirty(base, base)).toBe(false);
+    expect(isDraftDirty({ ...base, title: 'Tea' }, base)).toBe(true);
+
+    const noPeople = filled({ participants: [] });
+    expect(validateDraft(noPeople).participants).toBe('Choose at least one person');
+
+    const withCustom = filled({ mode: 'custom', custom: { sara: '400' } });
+    expect(memberHasSpecificData(withCustom, 'sara')).toBe(true);
+    expect(memberHasSpecificData(withCustom, 'omar')).toBe(false);
+  });
+
+  it('"Tax and service" item shared by everyone gives the exact same shares as the old extras fields', () => {
+    const oldBill = filled({
+      total: '1000',
+      participants: ['ali', 'sara', 'omar'],
+      mode: 'by_item',
+      tax: '100',
+      service: '50',
+      items: [
+        { key: '1', name: 'Pizza', price: '600', everyone: false, sharers: ['ali', 'sara'] },
+        { key: '2', name: 'Burger', price: '250', everyone: false, sharers: ['omar'] },
+      ],
+    });
+    const newBill = filled({
+      total: '1000',
+      participants: ['ali', 'sara', 'omar'],
+      mode: 'by_item',
+      tax: '',
+      service: '',
+      items: [
+        { key: '1', name: 'Pizza', price: '600', everyone: false, sharers: ['ali', 'sara'] },
+        { key: '2', name: 'Burger', price: '250', everyone: false, sharers: ['omar'] },
+        { key: '3', name: 'Tax and service', price: '150', everyone: true, sharers: [] },
+      ],
+    });
+    const oldInput = toSplitInput(oldBill);
+    const newInput = toSplitInput(newBill);
+    expect(oldInput).not.toBeNull();
+    expect(newInput).not.toBeNull();
+    if (oldInput && newInput) {
+      expect(computeSplit(newInput).shares.map((s) => s.amount)).toEqual(
+        computeSplit(oldInput).shares.map((s) => s.amount),
+      );
+    }
   });
 });

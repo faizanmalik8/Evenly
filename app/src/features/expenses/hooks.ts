@@ -61,6 +61,7 @@ export function useCreateExpense(groupId: string) {
       Promise.all([
         qc.invalidateQueries({ queryKey: expenseKeys.group(groupId) }),
         qc.invalidateQueries({ queryKey: groupKeys.all }),
+        qc.invalidateQueries({ queryKey: ['payments'] }),
         qc.invalidateQueries({ queryKey: ['people'] }),
       ]),
   });
