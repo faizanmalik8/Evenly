@@ -8,8 +8,8 @@ import {
 } from '@/features/notifications/hooks';
 import { useUserId } from '@/features/profile/hooks';
 
-/** Tabs shown so far. Friends is dropped for now (NOTES.md). */
-const ENABLED_TABS: TabKey[] = ['home', 'spending', 'inbox', 'profile'];
+/** Primary bottom tabs (NOTES.md 2026-12-29: People is the second tab). */
+const ENABLED_TABS: TabKey[] = ['home', 'people', 'spending', 'inbox', 'profile'];
 
 /** Main tab screens: content above, the bottom tab bar fixed below. */
 export function TabsLayout() {

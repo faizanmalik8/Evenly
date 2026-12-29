@@ -77,16 +77,22 @@ describe('ErrorState', () => {
 });
 
 describe('BottomTabs', () => {
-  it('renders the five tabs and marks the current one', () => {
+  it('renders the five tabs in order and marks People active on /people', () => {
     render(
-      <MemoryRouter initialEntries={['/friends']}>
+      <MemoryRouter initialEntries={['/people']}>
         <BottomTabs hasUnread />
       </MemoryRouter>,
     );
-    for (const label of ['Home', 'Friends', 'Spending', 'Inbox', 'Profile']) {
-      expect(screen.getByRole('link', { name: new RegExp(label) })).toBeInTheDocument();
-    }
-    expect(screen.getByRole('link', { name: /Friends/ })).toHaveAttribute('aria-current', 'page');
+    const links = screen.getAllByRole('link');
+    expect(links.map((l) => l.textContent?.replace('(unread)', '').trim())).toEqual([
+      'Home',
+      'People',
+      'Spending',
+      'Inbox',
+      'Profile',
+    ]);
+    expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('href', '/people');
+    expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('(unread)')).toBeInTheDocument();
   });
 });

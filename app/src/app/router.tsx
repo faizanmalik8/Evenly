@@ -100,6 +100,7 @@ const appRoutes: RouteObject[] = envResult.ok
                 element: <TabsLayout />,
                 children: [
                   { path: '/', element: <HomePage /> },
+                  { path: '/people', element: <PeoplePage /> },
                   { path: '/spending', element: <SpendingPage /> },
                   { path: '/inbox', element: <InboxPage /> },
                   { path: '/profile', element: <ProfilePage /> },
@@ -114,7 +115,6 @@ const appRoutes: RouteObject[] = envResult.ok
               { path: '/groups/:id/expenses/:expenseId', element: <ExpenseDetailPage /> },
               { path: '/groups/:id/expenses/:expenseId/edit', element: <EditExpensePage /> },
               { path: '/groups/:id/pay/:userId', element: <PayPage /> },
-              { path: '/people', element: <PeoplePage /> },
               { path: '/people/:userId', element: <PersonPage /> },
               // /join/:code is what the group QR link opens
               { path: '/join', element: <JoinGroupPage /> },

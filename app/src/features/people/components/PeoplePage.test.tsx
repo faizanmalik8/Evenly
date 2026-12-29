@@ -3,11 +3,32 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Group } from '@/features/groups/types';
+import type { PairBalance, Payment, Settlement } from '@/features/payments/types';
 import type { Person } from '../types';
 import PeoplePage from './PeoplePage';
 
 vi.mock('@/features/profile/hooks', () => ({
   useUserId: () => 'u-me',
+}));
+
+const okQuery = <T,>(data: T) => ({
+  status: 'success' as const,
+  data,
+  isSuccess: true,
+  isPending: false,
+  isError: false,
+});
+
+const mockGroupsQuery = vi.fn();
+const mockOverviewQuery = vi.fn();
+
+vi.mock('@/features/groups/hooks', () => ({
+  useMyGroups: () => mockGroupsQuery(),
+}));
+
+vi.mock('@/features/payments/hooks', () => ({
+  useMyOverview: () => mockOverviewQuery(),
 }));
 
 const fetchMyPeopleMock = vi.fn<() => Promise<Person[]>>();
@@ -49,6 +70,12 @@ function renderPeople() {
 describe('PeoplePage (/people)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGroupsQuery.mockReturnValue(okQuery<Group[]>([]));
+    mockOverviewQuery.mockReturnValue({
+      balances: okQuery<PairBalance[]>([]),
+      waiting: okQuery<Payment[]>([]),
+      settlements: okQuery<Settlement[]>([]),
+    });
   });
 
   it('shows empty state with Create group and Join group links when list is empty', async () => {
@@ -172,5 +199,111 @@ describe('PeoplePage (/people)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(setPersonFavoriteMock).toHaveBeenCalledWith('p-old', false);
+  });
+
+  it('has no back button and shows each person’s balance in sections and search results', async () => {
+    const g1: Group = {
+      id: 'g1',
+      name: 'Dinner',
+      created_by: 'u-me',
+      join_code: 'ABC123',
+      join_enabled: true,
+      status: 'active',
+      created_at: '2026-12-01T00:00:00Z',
+      members: [],
+      everyone: [],
+    };
+    const g2: Group = { ...g1, id: 'g2', name: 'Murree' };
+    mockGroupsQuery.mockReturnValue(okQuery([g1, g2]));
+    mockOverviewQuery.mockReturnValue({
+      balances: okQuery<PairBalance[]>([
+        // p1 < u-me: a_owes_b = -400 means u-me owes p1 Rs 400
+        { group_id: 'g1', user_a: 'p1', user_b: 'u-me', a_owes_b: -400 },
+        // p2 < u-me: a_owes_b = 300 means p2 owes u-me Rs 300
+        { group_id: 'g1', user_a: 'p2', user_b: 'u-me', a_owes_b: 300 },
+        // p3: +200 in g1 and -200 in g2 -> Even, settle up
+        { group_id: 'g1', user_a: 'p3', user_b: 'u-me', a_owes_b: 200 },
+        { group_id: 'g2', user_a: 'p3', user_b: 'u-me', a_owes_b: -200 },
+      ]),
+      waiting: okQuery<Payment[]>([]),
+      settlements: okQuery<Settlement[]>([]),
+    });
+    fetchMyPeopleMock.mockResolvedValue([
+      makePerson({
+        person_id: 'p1',
+        full_name: 'Ali Khan',
+        is_favorite: true,
+        last_together_at: '2026-12-28T10:00:00Z',
+      }),
+      makePerson({
+        person_id: 'p2',
+        full_name: 'Sara Ahmed',
+        last_together_at: '2026-12-27T10:00:00Z',
+      }),
+      makePerson({
+        person_id: 'p3',
+        full_name: 'Omar Tariq',
+        last_together_at: '2026-12-26T10:00:00Z',
+      }),
+      makePerson({
+        person_id: 'p4',
+        full_name: 'Zain Malik',
+        last_together_at: '2026-12-25T10:00:00Z',
+      }),
+    ]);
+
+    renderPeople();
+    expect(await screen.findByText('You owe Rs 400')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    expect(screen.getByText('Owes you Rs 300')).toBeInTheDocument();
+    expect(screen.getByText('Even, settle up')).toBeInTheDocument();
+    expect(screen.getByText('All settled')).toBeInTheDocument();
+
+    // Balance also appears in search results
+    await userEvent.type(screen.getByLabelText('Search people'), 'Sara');
+    expect(screen.getByText('Owes you Rs 300')).toBeInTheDocument();
+  });
+
+  it('still shows people without any balance or "All settled" while balances are loading or failed', async () => {
+    fetchMyPeopleMock.mockResolvedValue([
+      makePerson({
+        person_id: 'p1',
+        full_name: 'Ali Khan',
+        last_together_at: '2026-12-28T10:00:00Z',
+      }),
+    ]);
+
+    // Loading state
+    mockOverviewQuery.mockReturnValue({
+      balances: {
+        status: 'pending',
+        data: undefined,
+        isSuccess: false,
+        isPending: true,
+        isError: false,
+      },
+      waiting: okQuery<Payment[]>([]),
+      settlements: okQuery<Settlement[]>([]),
+    });
+    const { unmount } = renderPeople();
+    expect(await screen.findByText('Ali Khan')).toBeInTheDocument();
+    expect(screen.queryByText('All settled')).not.toBeInTheDocument();
+    unmount();
+
+    // Error state
+    mockOverviewQuery.mockReturnValue({
+      balances: {
+        status: 'error',
+        data: undefined,
+        isSuccess: false,
+        isPending: false,
+        isError: true,
+      },
+      waiting: okQuery<Payment[]>([]),
+      settlements: okQuery<Settlement[]>([]),
+    });
+    renderPeople();
+    expect(await screen.findByText('Ali Khan')).toBeInTheDocument();
+    expect(screen.queryByText('All settled')).not.toBeInTheDocument();
   });
 });
