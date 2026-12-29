@@ -8,14 +8,19 @@ type SheetProps = {
   onClose: () => void;
   title: string;
   description?: string;
+  /** Pinned below the title (e.g. a search box) while children scroll. */
+  header?: ReactNode;
+  /** Pinned at the bottom (e.g. summary + Done button) while children scroll. */
+  footer?: ReactNode;
   children: ReactNode;
 };
 
 /**
- * Bottom sheet (Figma "I paid sheet", "Reject reason sheet" style): dimmed backdrop, white panel
- * with 16px top radius. Closes on backdrop tap and Escape; keeps focus inside while open.
+ * Bottom sheet: dimmed backdrop, white panel with 16px top radius, max-h 85dvh so lists scroll
+ * inside while title, optional header and optional footer stay visible with the keyboard open.
+ * Closes on backdrop tap and Escape; traps focus inside while open and restores focus on close.
  */
-export function Sheet({ open, onClose, title, description, children }: SheetProps) {
+export function Sheet({ open, onClose, title, description, header, footer, children }: SheetProps) {
   const titleId = useId();
   const descId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -70,23 +75,27 @@ export function Sheet({ open, onClose, title, description, children }: SheetProp
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
         className={cn(
-          'relative w-full max-w-app rounded-t-card bg-card px-4 pt-3 shadow-card',
+          'relative flex max-h-[85dvh] w-full max-w-app flex-col rounded-t-card bg-card px-4 pt-3 shadow-card',
           'pb-[max(16px,env(safe-area-inset-bottom))]',
         )}
       >
-        <div aria-hidden="true" className="mx-auto mb-4 h-1 w-10 rounded-full bg-line" />
-        <div className="flex items-start justify-between gap-3">
-          <h2 id={titleId} className="pt-2 text-title font-bold">
-            {title}
-          </h2>
-          <IconButton icon="close" label="Close" onClick={onClose} className="border-0 bg-bg" />
+        <div className="shrink-0">
+          <div aria-hidden="true" className="mx-auto mb-4 h-1 w-10 rounded-full bg-line" />
+          <div className="flex items-start justify-between gap-3">
+            <h2 id={titleId} className="pt-2 text-title font-bold">
+              {title}
+            </h2>
+            <IconButton icon="close" label="Close" onClick={onClose} className="border-0 bg-bg" />
+          </div>
+          {description && (
+            <p id={descId} className="mt-1 text-body text-muted">
+              {description}
+            </p>
+          )}
+          {header && <div className="mt-3">{header}</div>}
         </div>
-        {description && (
-          <p id={descId} className="mt-1 text-body text-muted">
-            {description}
-          </p>
-        )}
-        <div className="mt-4 flex flex-col gap-2">{children}</div>
+        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">{children}</div>
+        {footer && <div className="mt-3 shrink-0 border-t border-line pt-3">{footer}</div>}
       </div>
     </div>,
     document.body,
