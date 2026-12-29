@@ -8,11 +8,12 @@ import { useMyOverview } from '@/features/payments/hooks';
 import {
   allPersonTotals,
   groupHasPendingSettlement,
-  type PersonStatus,
+  personNameFrom,
   type PersonTotal,
 } from '@/features/payments/settlements';
 import type { Payment, Settlement } from '@/features/payments/types';
 import { PersonAvatar } from '@/features/payments/components/parts';
+import { PersonStatusBadge } from '@/features/payments/components/PersonStatusBadge';
 import { useDisplayName } from '@/features/people/hooks';
 import type { DisplayName } from '@/features/people/types';
 import { cn } from '@/lib/cn';
@@ -69,7 +70,6 @@ export default function HomePage() {
   const userId = useUserId();
   const groups = useMyGroups();
   const [showHidden, setShowHidden] = useState(false);
-  const [showSettledPeople, setShowSettledPeople] = useState(false);
   const qc = useQueryClient();
   const firstGroups = (groups.data ?? [])
     .filter((g) => !isHidden(g, userId))
@@ -81,10 +81,26 @@ export default function HomePage() {
   }, [qc, firstGroups]);
   const profile = useMyProfile(userId);
   const overview = useMyOverview();
-  const { format: formatPerson, people: myPeople } = useDisplayName();
+  const { format: formatPerson } = useDisplayName();
   const pairs = overview.balances.data ?? [];
   const waiting = overview.waiting.data ?? [];
-  const settlements = overview.settlements?.data ?? [];
+  const settlements = overview.settlements.data ?? [];
+  const hasOverviewData =
+    overview.balances.data !== undefined &&
+    overview.waiting.data !== undefined &&
+    overview.settlements.data !== undefined;
+  const overviewError =
+    overview.balances.isError || overview.waiting.isError || overview.settlements.isError;
+  const overviewState: 'ready' | 'loading' | 'error' = hasOverviewData
+    ? 'ready'
+    : overviewError
+      ? 'error'
+      : 'loading';
+  const retryOverview = () => {
+    void overview.balances.refetch();
+    void overview.waiting.refetch();
+    void overview.settlements.refetch();
+  };
   const name = profile.data?.full_name ?? '';
 
   return (
@@ -116,44 +132,30 @@ export default function HomePage() {
           }
         >
           {(all) => {
-            const totals = allPersonTotals(pairs, all, settlements, waiting, userId);
-            const hasTotals = totals.open.length > 0 || totals.settled.length > 0;
-            const hasAnyPeople =
-              myPeople.length > 0 || all.some((g) => g.everyone.some((m) => m.user_id !== userId));
+            const totals =
+              overviewState === 'ready'
+                ? allPersonTotals(pairs, all, settlements, waiting, userId)
+                : null;
             return (
               <>
                 <Summary
-                  youOwe={totals.youOwe}
-                  youAreOwed={totals.youAreOwed}
+                  state={overviewState}
+                  youOwe={totals?.youOwe ?? 0}
+                  youAreOwed={totals?.youAreOwed ?? 0}
                   waiting={waiting}
                   settlements={settlements}
                   me={userId}
+                  onRetry={retryOverview}
                 />
                 <CreateJoinButtons />
-                {hasTotals ? (
+                {totals && totals.open.length > 0 && (
                   <TotalWithEachPerson
                     open={totals.open}
-                    settled={totals.settled}
-                    showSettled={showSettledPeople}
-                    onToggleSettled={() => setShowSettledPeople((v) => !v)}
                     groups={all}
                     settlements={settlements}
                     me={userId}
                     formatPerson={formatPerson}
                   />
-                ) : (
-                  hasAnyPeople && (
-                    <Link
-                      to="/people"
-                      className="flex min-h-14 items-center justify-between gap-3 rounded-card border border-line bg-card px-4 py-3 shadow-card hover:bg-bg"
-                    >
-                      <span className="flex items-center gap-3 text-heading font-semibold">
-                        <Icon name="group" size={20} className="text-primary" />
-                        People
-                      </span>
-                      <Icon name="chevronRight" size={20} className="text-muted" />
-                    </Link>
-                  )
                 )}
                 <section aria-labelledby="your-groups" className="flex flex-col gap-3">
                   <h2 id="your-groups" className="text-heading font-semibold">
@@ -205,17 +207,21 @@ export default function HomePage() {
 }
 
 function Summary({
+  state,
   youOwe,
   youAreOwed,
   waiting,
   settlements,
   me,
+  onRetry,
 }: {
+  state: 'ready' | 'loading' | 'error';
   youOwe: number;
   youAreOwed: number;
   waiting: Payment[];
   settlements: Settlement[];
   me: string;
+  onRetry: () => void;
 }) {
   const paymentsToAnswer = waiting.filter((p) => p.receiver_id === me);
   const settlementsToAnswer = settlements.filter(
@@ -234,14 +240,44 @@ function Summary({
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-card border border-line bg-card p-4 shadow-card">
           <p className="text-small text-muted">You owe</p>
-          <p className="text-title font-bold text-owe tabular-nums">{formatRs(youOwe)}</p>
+          {state === 'loading' ? (
+            <span
+              aria-label="Loading balance"
+              className="mt-1.5 block h-7 w-20 animate-pulse rounded bg-track"
+            />
+          ) : state === 'error' ? (
+            <p className="text-title font-bold text-muted">—</p>
+          ) : (
+            <p className="text-title font-bold text-owe tabular-nums">{formatRs(youOwe)}</p>
+          )}
         </div>
         <div className="rounded-card border border-line bg-card p-4 shadow-card">
           <p className="text-small text-muted">You are owed</p>
-          <p className="text-title font-bold text-owed tabular-nums">{formatRs(youAreOwed)}</p>
+          {state === 'loading' ? (
+            <span
+              aria-label="Loading balance"
+              className="mt-1.5 block h-7 w-20 animate-pulse rounded bg-track"
+            />
+          ) : state === 'error' ? (
+            <p className="text-title font-bold text-muted">—</p>
+          ) : (
+            <p className="text-title font-bold text-owed tabular-nums">{formatRs(youAreOwed)}</p>
+          )}
         </div>
       </div>
-      {totalToAnswer > 0 && targetUrl && (
+      {state === 'error' && (
+        <div className="flex items-center justify-between gap-3 rounded-control bg-track px-3.5 py-2 text-small text-muted">
+          <span>Couldn&apos;t load balances</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="min-h-11 shrink-0 px-2 font-semibold text-primary"
+          >
+            Try again
+          </button>
+        </div>
+      )}
+      {state === 'ready' && totalToAnswer > 0 && targetUrl && (
         <Link
           to={targetUrl}
           className="flex items-center justify-between gap-3 rounded-card border border-waiting/30 bg-waiting-bg px-4 py-3 text-waiting"
@@ -258,117 +294,60 @@ function Summary({
   );
 }
 
-const PERSON_STATUS_LOOK: Record<PersonStatus['kind'], string> = {
-  owe: 'bg-pending-bg text-pending',
-  waiting: 'bg-waiting-bg text-waiting',
-  owed: 'bg-confirmed-bg text-confirmed',
-  even: 'bg-primary-tint text-primary',
-  settled: 'bg-track text-muted',
-};
-
-function personStatusWord(s: PersonStatus): string {
-  if (s.kind === 'owe') return `You owe ${formatRs(s.amount)}`;
-  if (s.kind === 'owed') return `Owes you ${formatRs(s.amount)}`;
-  if (s.kind === 'even') return 'Even, settle up';
-  if (s.kind === 'waiting') return 'Waiting';
-  return 'All settled';
-}
-
-function personName(
-  groups: Group[],
-  settlements: Settlement[],
-  me: string,
-  userId: string,
-): string {
-  for (const g of groups) {
-    const found = g.everyone.find((m) => m.user_id === userId)?.profile?.full_name;
-    if (found) return found;
-  }
-  const s = settlements.find(
-    (x) =>
-      (x.payer_id === me && x.receiver_id === userId) ||
-      (x.receiver_id === me && x.payer_id === userId),
-  );
-  if (s) return s.payer_id === userId ? s.payer_name : s.receiver_name;
-  return 'Someone';
-}
+const HOME_OPEN_PEOPLE_LIMIT = 3;
 
 function TotalWithEachPerson({
   open,
-  settled,
-  showSettled,
-  onToggleSettled,
   groups,
   settlements,
   me,
   formatPerson,
 }: {
   open: PersonTotal[];
-  settled: PersonTotal[];
-  showSettled: boolean;
-  onToggleSettled: () => void;
   groups: Group[];
   settlements: Settlement[];
   me: string;
   formatPerson: (personId: string, fallbackRealName: string) => DisplayName;
 }) {
-  const list = showSettled ? [...open, ...settled] : open;
+  const visible = open.slice(0, HOME_OPEN_PEOPLE_LIMIT);
   return (
     <section aria-labelledby="total-with-people" className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id="total-with-people" className="text-heading font-semibold">
-          Total with each person
-        </h2>
+      <h2 id="total-with-people" className="text-heading font-semibold">
+        Total with each person
+      </h2>
+      <ul className="overflow-hidden rounded-card border border-line bg-card shadow-card [&>*+*]:border-t [&>*+*]:border-line">
+        {visible.map((p) => {
+          const real = personNameFrom(groups, settlements, me, p.userId);
+          const shown = formatPerson(p.userId, real);
+          return (
+            <li key={p.userId}>
+              <Link
+                to={`/people/${p.userId}`}
+                className="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-bg"
+              >
+                <PersonAvatar id={p.userId} name={shown.realName} />
+                <div className="min-w-0 flex-1">
+                  <span className="block truncate text-heading font-medium">{shown.main}</span>
+                  {shown.secondary && (
+                    <span className="block truncate text-caption text-muted">
+                      {shown.secondary}
+                    </span>
+                  )}
+                </div>
+                <PersonStatusBadge status={p.status} />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {open.length > HOME_OPEN_PEOPLE_LIMIT && (
         <Link
           to="/people"
-          className="inline-flex min-h-11 items-center px-1 text-small font-semibold text-primary"
+          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-card border border-line bg-card px-4 py-3 text-body font-semibold text-primary shadow-card hover:bg-bg"
         >
-          See all
+          <span>View all {open.length} balances</span>
+          <Icon name="chevronRight" size={20} />
         </Link>
-      </div>
-      {list.length > 0 && (
-        <ul className="overflow-hidden rounded-card border border-line bg-card shadow-card [&>*+*]:border-t [&>*+*]:border-line">
-          {list.map((p) => {
-            const real = personName(groups, settlements, me, p.userId);
-            const shown = formatPerson(p.userId, real);
-            return (
-              <li key={p.userId}>
-                <Link
-                  to={`/people/${p.userId}`}
-                  className="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-bg"
-                >
-                  <PersonAvatar id={p.userId} name={shown.realName} />
-                  <div className="min-w-0 flex-1">
-                    <span className="block truncate text-heading font-medium">{shown.main}</span>
-                    {shown.secondary && (
-                      <span className="block truncate text-caption text-muted">
-                        {shown.secondary}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={cn(
-                      'shrink-0 rounded-full px-3 py-1 text-label font-semibold whitespace-nowrap',
-                      PERSON_STATUS_LOOK[p.status.kind],
-                    )}
-                  >
-                    {personStatusWord(p.status)}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {settled.length > 0 && (
-        <button
-          type="button"
-          aria-pressed={showSettled}
-          onClick={onToggleSettled}
-          className="mx-auto min-h-11 px-4 text-body font-semibold text-primary"
-        >
-          {showSettled ? 'Hide settled people' : `Show settled people (${settled.length})`}
-        </button>
       )}
     </section>
   );

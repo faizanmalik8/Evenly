@@ -267,3 +267,30 @@ export function settlementsForPair(
   if (!other || other === me) return [];
   return settlements.filter((s) => isPair(s.payer_id, s.receiver_id, me, other));
 }
+
+type GroupWithPeople = {
+  everyone: { user_id: string; profile: { full_name: string } | null }[];
+};
+
+/** Finds another person's real name from shared groups or past settlements, else 'Someone'. */
+export function personNameFrom(
+  groups: readonly GroupWithPeople[],
+  settlements: readonly Pick<
+    Settlement,
+    'payer_id' | 'receiver_id' | 'payer_name' | 'receiver_name'
+  >[],
+  me: string,
+  userId: string,
+): string {
+  for (const g of groups) {
+    const found = g.everyone.find((m) => m.user_id === userId)?.profile?.full_name;
+    if (found) return found;
+  }
+  const s = settlements.find(
+    (x) =>
+      (x.payer_id === me && x.receiver_id === userId) ||
+      (x.receiver_id === me && x.payer_id === userId),
+  );
+  if (s) return s.payer_id === userId ? s.payer_name : s.receiver_name;
+  return 'Someone';
+}

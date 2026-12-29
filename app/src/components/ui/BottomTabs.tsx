@@ -2,12 +2,12 @@ import { NavLink } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { Icon, type IconName } from './Icon';
 
-export type TabKey = 'home' | 'friends' | 'spending' | 'inbox' | 'profile';
+export type TabKey = 'home' | 'people' | 'spending' | 'inbox' | 'profile';
 type Tab = { key: TabKey; to: string; label: string; icon: IconName; activeIcon: IconName };
 
 const primaryTabs: Tab[] = [
   { key: 'home', to: '/', label: 'Home', icon: 'home', activeIcon: 'homeFilled' },
-  { key: 'friends', to: '/friends', label: 'Friends', icon: 'group', activeIcon: 'groupFilled' },
+  { key: 'people', to: '/people', label: 'People', icon: 'group', activeIcon: 'groupFilled' },
   {
     key: 'spending',
     to: '/spending',
@@ -22,31 +22,31 @@ const primaryTabs: Tab[] = [
 type BottomTabsProps = {
   /** Shows the orange dot on Inbox. */
   hasUnread?: boolean;
-  /** Which tabs to show. Each phase adds its tab (NOTES.md); defaults to all five. */
+  /** Which tabs to show. Defaults to all five. */
   tabs?: TabKey[];
   className?: string;
 };
 
-/** Figma "Nav - Primary navigation": white bar, top border, 5 tabs, teal filled icon when active. */
+/** Primary bottom navigation: white bar, top border, 5 tabs, teal filled icon when active. */
 export function BottomTabs({ hasUnread = false, tabs, className }: BottomTabsProps) {
   const shown = tabs ? primaryTabs.filter((t) => tabs.includes(t.key)) : primaryTabs;
   return (
     <nav
       aria-label="Primary"
       className={cn(
-        'border-t border-line bg-card px-2 pt-[9px] pb-[max(8px,env(safe-area-inset-bottom))] shadow-nav',
+        'border-t border-line bg-card px-1 pt-[9px] pb-[max(8px,env(safe-area-inset-bottom))] shadow-nav',
         className,
       )}
     >
       <ul className="flex items-center justify-around">
         {shown.map((tab) => (
-          <li key={tab.to} className="flex-1">
+          <li key={tab.to} className="min-w-0 flex-1">
             <NavLink
               to={tab.to}
-              end={tab.to === '/'}
+              end={tab.to === '/' || tab.to === '/people'}
               className={({ isActive }) =>
                 cn(
-                  'relative mx-auto flex min-h-11 min-w-14 flex-col items-center gap-1 text-caption font-medium',
+                  'relative mx-auto flex min-h-11 w-full min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-[11px] leading-tight font-medium whitespace-nowrap sm:text-caption',
                   isActive ? 'text-primary' : 'text-muted',
                 )
               }
