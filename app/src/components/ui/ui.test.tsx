@@ -7,6 +7,7 @@ import { AvatarStack } from './Avatar';
 import { avatarColour, initialsOf } from './avatarUtils';
 import { BottomTabs } from './BottomTabs';
 import { Chip } from './Chip';
+import { ChoiceChips } from './ChoiceChips';
 import { ErrorState } from './ErrorState';
 import { Input } from './Input';
 
@@ -94,5 +95,63 @@ describe('BottomTabs', () => {
     expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('href', '/people');
     expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('(unread)')).toBeInTheDocument();
+  });
+});
+
+describe('ChoiceChips', () => {
+  const options = [
+    { value: 'food', label: 'Food' },
+    { value: 'fuel', label: 'Fuel' },
+    { value: 'travel', label: 'Travel' },
+  ];
+
+  it('keeps wrapping layout by default for other screens', () => {
+    render(<ChoiceChips label="Type" options={options} value="food" onChange={vi.fn()} />);
+    const group = screen.getByRole('radiogroup', { name: 'Type' });
+    expect(group.className).toContain('flex-wrap');
+    expect(group.className).not.toContain('overflow-x-auto');
+  });
+
+  it('supports scrollable single-row mode with 44px+ chips, trailing action, and scrolling selected chip into view', async () => {
+    const user = userEvent.setup();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const onChange = vi.fn();
+
+    const { rerender } = render(
+      <ChoiceChips
+        label="Category"
+        scrollable
+        options={options}
+        value="fuel"
+        onChange={onChange}
+        trailing={<button type="button">+ Add new</button>}
+      />,
+    );
+
+    const group = screen.getByRole('radiogroup', { name: 'Category' });
+    expect(group.className).toContain('flex-nowrap');
+    expect(group.className).toContain('overflow-x-auto');
+    const fuelChip = screen.getByRole('radio', { name: 'Fuel' });
+    expect(fuelChip.className).toContain('min-h-11');
+    expect(group).toContainElement(screen.getByRole('button', { name: '+ Add new' }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    // Arrow key moves selection to next radio chip (skips trailing button) and scrolls into view on rerender
+    fuelChip.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(onChange).toHaveBeenCalledWith('travel');
+
+    rerender(
+      <ChoiceChips
+        label="Category"
+        scrollable
+        options={options}
+        value="travel"
+        onChange={onChange}
+        trailing={<button type="button">+ Add new</button>}
+      />,
+    );
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
   });
 });

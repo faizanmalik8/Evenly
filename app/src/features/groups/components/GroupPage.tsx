@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ExpensesTab } from '@/features/expenses/components/ExpensesTab';
 import { ArchiveGroupSheet } from '@/features/payments/components/ArchiveGroupSheet';
 import { BalancesTab } from '@/features/payments/components/BalancesTab';
@@ -53,9 +53,27 @@ export default function GroupPage() {
   );
   const [removing, setRemoving] = useState<GroupMember | null>(null);
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const tabParam = params.get('tab');
   const tab = tabParam === 'members' || tabParam === 'balances' ? tabParam : 'expenses';
   const me = useUserId();
+  const [billAdded, setBillAdded] = useState(() =>
+    Boolean((location.state as { billAdded?: boolean } | null)?.billAdded),
+  );
+
+  useEffect(() => {
+    const st = location.state as { billAdded?: boolean } | null;
+    if (!st?.billAdded) return;
+    // Clear from navigation state so refreshing or returning never shows it again.
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [location.state, location.pathname, location.search, navigate]);
+
+  useEffect(() => {
+    if (!billAdded) return;
+    const timer = window.setTimeout(() => setBillAdded(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [billAdded]);
 
   return (
     <>
@@ -71,6 +89,11 @@ export default function GroupPage() {
         }
       />
       <main className="flex min-h-[calc(100dvh-80px)] flex-col gap-4 px-4 pb-8">
+        {billAdded && (
+          <div role="status" aria-live="polite">
+            <FormMessage tone="success">Bill added</FormMessage>
+          </div>
+        )}
         <QueryBoundary
           query={group}
           loadingLabel="Loading the group…"

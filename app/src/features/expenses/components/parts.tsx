@@ -66,6 +66,7 @@ export function CheckBox({ checked }: { checked: boolean }) {
 export function PersonCheckRow({
   userId,
   name,
+  avatarName,
   isMe,
   checked,
   onToggle,
@@ -74,6 +75,7 @@ export function PersonCheckRow({
 }: {
   userId: string;
   name: string;
+  avatarName?: string;
   isMe: boolean;
   checked: boolean;
   onToggle: () => void;
@@ -93,7 +95,7 @@ export function PersonCheckRow({
         {checkboxSide === 'start' && <CheckBox checked={checked} />}
         <span aria-hidden="true" className="shrink-0">
           <Avatar
-            name={name}
+            name={avatarName ?? name}
             seed={userId}
             size="sm"
             className="size-10 border-0 text-label font-semibold"
